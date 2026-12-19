@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Punto Pila - Sistema Inteligente POS</title>
+    <title>Caja Fresh - Sistema Inteligente POS</title>
     <!-- Tailwind CSS -->
     <script src="vendor/tailwindcss.js"></script>
     <!-- FontAwesome -->
@@ -470,11 +470,11 @@
             <div class="relative z-10 flex items-center justify-between pb-6 border-b border-[#292926]">
                 <div class="flex items-center gap-3">
                     <div class="w-9 h-9 rounded-[4px] bg-[#1F1F1D] border border-[#33332F] flex items-center justify-center">
-                        <img src="icon.png?v=3" alt="Punto Pila" class="w-5 h-5 object-contain select-none">
+                        <img src="icon.png?v=3" alt="Caja Fresh" class="w-5 h-5 object-contain select-none">
                     </div>
                     <div class="leading-none">
                         <h1 class="text-base font-bold tracking-tight text-[#F5F4F0] select-none">
-                            Punto Pila <span class="font-normal text-[#8E8B82]">POS</span>
+                            Caja Fresh <span class="font-normal text-[#8E8B82]">POS</span>
                         </h1>
                         <p id="station-business-name" class="text-[11px] font-mono text-[#8E8B82] mt-1 uppercase tracking-wider">
                             CAJA FRESH — TERMINAL PRINCIPAL
@@ -550,8 +550,8 @@
             <!-- Barra superior móvil -->
             <div class="flex items-center justify-between md:hidden pb-4 border-b border-[#E2DFD7]">
                 <div class="flex items-center gap-2.5">
-                    <img src="icon.png?v=3" alt="Punto Pila" class="w-7 h-7 object-contain">
-                    <span class="font-bold text-[#141413] text-base tracking-tight">Punto Pila POS</span>
+                    <img src="icon.png?v=3" alt="Caja Fresh" class="w-7 h-7 object-contain">
+                    <span class="font-bold text-[#141413] text-base tracking-tight">Caja Fresh POS</span>
                 </div>
                 <span class="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 bg-white border border-[#D8D5CC] text-[#57554F] rounded-[3px]">Terminal</span>
             </div>
@@ -562,7 +562,7 @@
                 <!-- Barra de Estado Superior (Logo Superadmin 5 clics + Estado + Tasa) -->
                 <div class="flex items-center justify-between pb-3.5 border-b border-[#E2DFD7]">
                     <div class="w-9 h-9 rounded-[4px] bg-white border border-[#D8D5CC] flex items-center justify-center cursor-pointer hover:border-[#1D4ED8] transition-colors"
-                        onclick="window.handleSecretLogoClick()" title="Punto Pila (5 clics para Panel de Superadmin)">
+                        onclick="window.handleSecretLogoClick()" title="Caja Fresh (5 clics para Panel de Superadmin)">
                         <img src="icon.png?v=3" alt="Logo" class="w-5 h-5 object-contain">
                     </div>
 
@@ -737,7 +737,7 @@
 
             <!-- Pie Derecho Sobrio -->
             <div class="text-center font-mono text-[10px] uppercase tracking-wider text-[#8E8B82] pt-4 border-t border-[#E2DFD7]">
-                <span>Punto Pila POS — Licencia Vitalicia</span>
+                <span>Caja Fresh POS — Licencia Vitalicia</span>
             </div>
         </div>
     </div>
@@ -826,7 +826,7 @@
         <div class="flex-1 overflow-y-auto custom-scrollbar">
             <div
                 class="h-16 flex items-center justify-start px-5 border-b border-slate-100 sticky top-0 bg-white z-10">
-                <img src="icon.png?v=3" alt="Punto Pila" class="w-8 h-8 object-contain mr-2.5 rounded-lg shrink-0">
+                <img src="icon.png?v=3" alt="Caja Fresh" class="w-8 h-8 object-contain mr-2.5 rounded-lg shrink-0">
                 <h1 id="main-brand-logo" class="font-black text-lg tracking-tight text-slate-800 truncate flex-1 min-w-0">Punto<span
                         class="text-brand-600">Pila</span></h1>
             </div>
@@ -3001,7 +3001,7 @@
                             <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
                                 <div>
                                     <label class="block text-[10px] font-black uppercase text-indigo-200 mb-2">Título en Encabezado Móvil</label>
-                                    <input type="text" id="settings-mobile-title" placeholder="PUNTO PILA"
+                                    <input type="text" id="settings-mobile-title" placeholder="CAJA FRESH"
                                         class="w-full bg-indigo-700/50 border-2 border-indigo-400/50 rounded-xl py-2.5 px-3.5 font-bold text-white text-xs outline-none focus:border-white">
                                 </div>
 
@@ -3323,7 +3323,7 @@
             <header class="bg-white px-8 py-6 shadow-sm shrink-0 border-b border-slate-200 flex justify-between items-center">
                 <div>
                     <h2 class="text-2xl font-bold text-slate-800">📖 Guía de Uso</h2>
-                    <p class="text-sm text-slate-500 mt-1">Aprende a usar cada función de Punto Pila</p>
+                    <p class="text-sm text-slate-500 mt-1">Aprende a usar cada función de Caja Fresh</p>
                 </div>
                 <button onclick="window.startMasterTour()"
                     class="bg-gradient-to-r from-brand-500 to-indigo-600 hover:from-brand-600 hover:to-indigo-700 text-white font-black py-2.5 px-5 rounded-xl text-xs uppercase tracking-wider shadow-lg shadow-brand-500/30 transition-all flex items-center gap-2">
@@ -3935,7 +3935,7 @@
     </div>
 
     
-    <!-- ======= MODAL ADMIN SECRETO (tipear 32447974 o F8 o 5 clics en logo) ======= -->
+    <!-- ======= MODAL ADMIN SECRETO (5 clics en logo para Administrador/Dueño) ======= -->
     <div id="secret-admin-modal" class="fixed inset-0 z-[99999] hidden items-center justify-center p-4" style="background:rgba(2,6,23,0.88);backdrop-filter:blur(10px)">
         <div class="bg-slate-900 rounded-xl shadow-2xl w-full max-w-lg mx-4 flex flex-col overflow-hidden border border-slate-700/80 text-white" style="max-height:90vh">
             <div class="px-6 py-4 bg-gradient-to-r from-indigo-900 to-slate-900 flex items-center justify-between">

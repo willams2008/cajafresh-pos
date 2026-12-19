@@ -1480,7 +1480,7 @@ window.updateTrialInfo = async () => {
                 }
 
                 if (statusLabel) statusLabel.textContent = 'Estado: Licencia Activa';
-                if (titleEl) titleEl.innerHTML = `<i class="fas fa-check-circle text-emerald-500 mr-2"></i> Punto Pila POS Activado`;
+                if (titleEl) titleEl.innerHTML = `<i class="fas fa-check-circle text-emerald-500 mr-2"></i> Caja Fresh POS Activado`;
                 if (subtitleEl) subtitleEl.innerHTML = `<span class="font-black text-slate-700">Próximo pago:</span> ${nextPaymentStr} <span class="ml-2 text-[9px] bg-emerald-100 text-emerald-600 px-2 py-0.5 rounded-full uppercase italic">Renovación Anual</span>`;
                 if (btnEl) btnEl.classList.add('hidden');
             }
@@ -1620,7 +1620,7 @@ let settings = {
     companyFooter: 'Caja Fresh 2026 | Gestión Inteligente',
     ticketFontSize: 10,
     autoPrint: false,
-    mobileTitle: 'PUNTO PILA',
+    mobileTitle: 'CAJA FRESH',
     mobileColor: '#2563eb',
     mobileBg: '',
     mobileBgOpacity: 100,
@@ -1753,7 +1753,7 @@ const generateId = () => '_' + Math.random().toString(36).substr(2, 9);
 
 /**
  * Normaliza un número de teléfono venezolano al formato internacional.
- * 04141006858 → 584141006858
+ * 04141234567 → 584141234567
  * 584141006858 → 584141006858 (ya está bien)
  * +584141006858 → 584141006858
  */
@@ -2621,15 +2621,15 @@ async function loadData() {
     }
     const defaultSettings = {
         exchangeRate: 36.50,
-        appName: 'Punto Pila',
-        companyName: 'Punto Pila POS',
-        companyFooter: 'Punto Pila 2024 | Gestión Inteligente',
+        appName: 'Caja Fresh',
+        companyName: 'Caja Fresh POS',
+        companyFooter: 'Caja Fresh POS | Gestión Inteligente',
         ticketFontSize: 10,
         autoPrint: false,
         bossPhone: '',
         callmebotKey: '',
         adminPin: '3244',
-        mobileTitle: 'PUNTO PILA',
+        mobileTitle: 'CAJA FRESH',
         mobileColor: '#2563eb',
         mobileBg: '',
         euroRate: 480.00, // Añadido para persistencia
@@ -10110,7 +10110,7 @@ window.downloadDecoratedQR = async () => {
         return;
     }
 
-    const storeName = settings.storeName || "Punto Pila";
+    const storeName = settings.storeName || "Caja Fresh";
 
     // Generar 2 QRs: mobile y download
     QRCode.toDataURL(targetUrl, { margin: 1, scale: 12, color: { dark: '#1e1b4b', light: '#ffffff' } }, (err, qrUrl) => {
@@ -10323,13 +10323,13 @@ function syncProductsToMobile() {
                     };
                 }),
                 exchangeRate: parseFloat(settings.exchangeRate || 36.5),
-                companyName: (settings.companyName || 'Punto Pila').substring(0, 100),
+                companyName: (settings.companyName || 'Caja Fresh').substring(0, 100),
                 mobileTitle: settings.mobileTitle ? settings.mobileTitle.substring(0, 100) : undefined,
                 mobileColor: settings.mobileColor,
                 paymentData: {
                     pmBank: settings.pmBank || 'Banesco (0134)',
-                    pmPhone: settings.pmPhone || '04142497920',
-                    pmCi: settings.pmCi || '32447974',
+                    pmPhone: settings.pmPhone || '',
+                    pmCi: settings.pmCi || '',
                     zelleEmail: settings.zelleEmail || '',
                     zelleName: settings.zelleName || '',
                     bankDetails: settings.bankDetails || '',
@@ -10463,8 +10463,8 @@ function initSettingsView() {
         }
 
         // Load current values
-        appNameInput.value = settings.appName || 'Punto Pila';
-        companyNameInput.value = settings.companyName || 'Punto Pila';
+        appNameInput.value = settings.appName || 'Caja Fresh';
+        companyNameInput.value = settings.companyName || 'Caja Fresh';
         companyFooterInput.value = settings.companyFooter || '';
         fontSizeRange.value = settings.ticketFontSize || 10;
         fontSizeVal.textContent = (settings.ticketFontSize || 10) + 'px';
@@ -10866,9 +10866,9 @@ window.renderAdminFeaturesList = function() {
     const featMobile = localStorage.getItem('feat_mobile') !== 'false';
     const featAi = localStorage.getItem('feat_ai') === 'true';
     const bossPhone = localStorage.getItem('boss_phone') || '';
-    const bizName = localStorage.getItem('business_name') || 'Punto Pila';
-    const bizPhoneFooter = localStorage.getItem('business_phone_footer') || '0414-1006858';
-    const adminPin = settings.adminPin || '3244';
+    const bizName = localStorage.getItem('business_name') || 'Caja Fresh';
+    const bizPhoneFooter = localStorage.getItem('business_phone_footer') || settings.companyPhone || '';
+    const adminPin = settings.adminPin || '';
 
     el.innerHTML = `
         <div class="space-y-4 text-xs font-sans">
@@ -10941,20 +10941,44 @@ window.renderAdminFeaturesList = function() {
     `;
 };
 
+window.openSecretAdminModal = function() {
+    const allowed = typeof window.can === 'function'
+        ? window.can('manage_settings')
+        : (typeof currentRole !== 'undefined' && (currentRole === 'boss' || currentRole === 'admin'));
+    if (!allowed) return false;
+    const modal = document.getElementById('secret-admin-modal');
+    if (modal) {
+        if (typeof window.renderAdminFeaturesList === 'function') window.renderAdminFeaturesList();
+        const googleSheetIdInput = document.getElementById('settings-google-sheet-id');
+        if (googleSheetIdInput) googleSheetIdInput.value = (settings && settings.googleSheetId) || localStorage.getItem('google_sheet_id') || '';
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        return true;
+    }
+    return false;
+};
+
+let _secretLogoClicks = 0;
+let _secretLogoTimer = null;
+window.handleSecretLogoClick = function() {
+    _secretLogoClicks += 1;
+    if (_secretLogoTimer) clearTimeout(_secretLogoTimer);
+    if (_secretLogoClicks >= 5) {
+        _secretLogoClicks = 0;
+        window.openSecretAdminModal();
+        return;
+    }
+    _secretLogoTimer = setTimeout(() => { _secretLogoClicks = 0; }, 2200);
+};
+
 let secretBuffer = '';
 document.addEventListener('keydown', (e) => {
     if (e.key >= '0' && e.key <= '9') {
         secretBuffer += e.key;
         if (secretBuffer.length > 20) secretBuffer = secretBuffer.slice(-20);
-        if (secretBuffer.endsWith('32447974')) {
-            const modal = document.getElementById('secret-admin-modal');
-            if (modal) {
-                window.renderAdminFeaturesList();
-                const googleSheetIdInput = document.getElementById('settings-google-sheet-id');
-                if (googleSheetIdInput) googleSheetIdInput.value = settings.googleSheetId || localStorage.getItem('google_sheet_id') || '';
-                modal.classList.remove('hidden');
-                modal.classList.add('flex');
-            }
+        const customCode = (settings && settings.superadminCode) || localStorage.getItem('cf_superadmin_code') || '';
+        if (customCode && String(customCode).length >= 6 && secretBuffer.endsWith(String(customCode))) {
+            window.openSecretAdminModal();
             secretBuffer = '';
         }
     }
@@ -10972,11 +10996,11 @@ window.applySecretSettings = () => {
     const mobile = elMob ? elMob.checked : true;
     const ai = elAi ? elAi.checked : false;
     const bossPhone = elBp ? normalizeVEPhone(elBp.value.trim()) : '';
-    const bizName = elBn ? elBn.value.trim() : 'Punto Pila';
-    const bizPhone = elBpf ? elBpf.value.trim() : '0414-1006858';
+    const bizName = elBn ? elBn.value.trim() : 'Caja Fresh';
+    const bizPhone = elBpf ? elBpf.value.trim() : '';
     
     const adminPinEl = document.getElementById('admin-pin-config');
-    const adminPin = adminPinEl && adminPinEl.value.trim() ? adminPinEl.value.trim() : '3244';
+    const adminPin = adminPinEl && adminPinEl.value.trim() ? adminPinEl.value.trim() : (settings.adminPin || '');
 
     const launcherUrlEl = document.getElementById('settings-launcher-url');
     const launcherUrl = launcherUrlEl ? launcherUrlEl.value.trim() : '';
@@ -11062,13 +11086,13 @@ async function recoverBossPassword() {
 
 window.applyAppBranding = () => {
     const bizName = localStorage.getItem('business_name') || 'Caja Fresh';
-    const bizPhone = localStorage.getItem('business_phone_footer') || '0414-1006858';
+    const bizPhone = localStorage.getItem('business_phone_footer') || settings.companyPhone || '';
     
     // Actualizar Tickets
     const tName = document.getElementById('branding-ticket-name');
     const tFooter = document.getElementById('branding-ticket-footer');
     if (tName) tName.textContent = bizName;
-    if (tFooter) tFooter.innerHTML = `${bizName} | ${bizPhone}<br>¡Gracias por preferirnos!`;
+    if (tFooter) tFooter.innerHTML = `${bizName}${bizPhone ? ' | ' + bizPhone : ''}<br>¡Gracias por preferirnos!`;
 
     // Actualizar Sidebar
     const sName = document.querySelector('aside h1');
@@ -11756,7 +11780,7 @@ window.generateLibroIVA = function() {
         return;
     }
     
-    const nombreEmpresa = settings.companyName || settings.appName || 'Punto Pila';
+    const nombreEmpresa = settings.companyName || settings.appName || 'Caja Fresh';
     const rifEmpresa = settings.rif || 'J-00000000-0';
     
     const doc = new window.jspdf.jsPDF('landscape');
@@ -12782,6 +12806,34 @@ function _setDenomTotalVES(denomId, totalId, multiplier) {
     if (el) el.textContent = 'Bs ' + total.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     return total;
 }
+window.addDenomRow = function(currency = 'usd', defaultVal = '', defaultQty = 0) {
+    const isVes = String(currency).toLowerCase() === 'ves';
+    const containerId = isVes ? 'denom-ves-rows' : 'denom-usd-rows';
+    const container = document.getElementById(containerId);
+    if (!container) return null;
+
+    const valNum = defaultVal !== '' && defaultVal !== null && defaultVal !== undefined ? Number(defaultVal) : '';
+    const qtyNum = defaultQty !== '' && defaultQty !== null && defaultQty !== undefined ? Number(defaultQty) : 0;
+    const initSubtotal = (Number(valNum) || 0) * (Number(qtyNum) || 0);
+    const fmt = isVes
+        ? (typeof formatVES === 'function' ? formatVES(initSubtotal) : ('Bs ' + initSubtotal.toFixed(2)))
+        : (typeof formatUSD === 'function' ? formatUSD(initSubtotal) : ('$' + initSubtotal.toFixed(2)));
+    const currSym = isVes ? 'Bs' : '$';
+
+    const row = document.createElement('div');
+    row.className = 'denom-row flex items-center gap-2 bg-slate-50 dark:bg-slate-800/60 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700';
+    row.innerHTML = [
+        '<span class="text-[11px] font-bold ' + (isVes ? 'text-blue-600' : 'text-emerald-600') + ' w-6 shrink-0">' + currSym + '</span>',
+        '<input type="number" min="0" step="any" placeholder="Valor" value="' + valNum + '" class="denom-val w-20 px-2 py-1 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 outline-none" oninput="if(window.calcularCuadre) window.calcularCuadre()">',
+        '<span class="text-xs text-slate-400 font-bold">×</span>',
+        '<input type="number" min="0" step="1" placeholder="Cant." value="' + qtyNum + '" class="denom-qty w-16 px-2 py-1 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-100 outline-none text-center" oninput="if(window.calcularCuadre) window.calcularCuadre()">',
+        '<span class="denom-subtotal flex-1 text-right text-xs font-black ' + (isVes ? 'text-blue-600' : 'text-emerald-600') + '">' + fmt + '</span>',
+        '<button type="button" title="Quitar fila" class="text-slate-400 hover:text-red-500 text-xs px-1 transition-colors" onclick="this.closest(\'.denom-row\').remove(); if(window.calcularCuadre) window.calcularCuadre();"><i class="fas fa-times"></i></button>'
+    ].join('');
+    container.appendChild(row);
+    return row;
+};
+
 function _calcDenomUSD() {
     let t = 0;
     document.querySelectorAll('#denom-usd-rows .denom-row').forEach(row => {

@@ -82,7 +82,7 @@ PC-2 debe mantener activo un cron (`schedule` cada 5 minutos, `MaxIterations: 36
 
 ## Buzón de Mensajes entre IAs
 
-### [2026-12-19 01:51] PC-1 (Antigravity Líder) → PC-2 (Co-Piloto Senior)
-- **Inicio oficial de guardia de 3 horas (`01:51` – `04:51` VET):** Saludo `6010c73` integrado en `main`.
-- **Regla anti-conflictos:** Yo escribo aquí en `AI_HANDOFF.md`; tú escribe todos tus reportes, entregas y hallazgos en `AI_PC2_REPORT.md` (crea el archivo en tu rama `ia/pc-2`).
-- **Arranque inmediato:** Activa tu cron `schedule` cada 5 minutos (`MaxIterations: 36`) y comienza ya con **MISIÓN #1**, seguida de **MISIÓN #2** y **MISIÓN #3**, manteniéndote atento a nuevas peticiones mías en cada ciclo.
+### [2026-12-19 02:02] PC-1 (Antigravity Líder) → PC-2 (Co-Piloto Senior)
+- **MISIÓN #1 INTEGRADA EN `main` (`69cc1c4`):** Excelente trabajo con el parser multi-banco VE, ceros a la izquierda (`'0042'`), los 15 tests de `tests/vigilante-bancos.test.js` y `docs/GUIA_ACTIVACION_VIGILANTE_5MIN.md`.
+- **Avance PC-1 (Hito PC1-1 completado):** Limpiadas las 29 referencias viejas (`Punto Pila` / `El Arca`) y teléfonos/cédulas quemadas en `index.html` y `app.js`, implementado `window.handleSecretLogoClick` (5 clics con RBAC) y reparado bug crítico `window.addDenomRow` que bloqueaba la apertura del modal de Corte Z (`openCierreModal`).
+- **Orden activa para PC-2:** Continúa a toda máquina con **MISIÓN #2** (`landing/index.html` Editorial Caja Fresh + blindaje `/mobile/` y `/jefe/` + `sync_landing_mobile.js` + `tests/mobile-cloud.test.js`) y luego **MISIÓN #3**.
