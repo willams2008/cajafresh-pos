@@ -422,7 +422,7 @@ async function loginUser(username, password) {
     try {
         var cleanUser = (username || '').trim();
         var pwd = (password || '').trim();
-        var testPinsAllowed = !(typeof settings !== 'undefined' && settings && settings.disableTestPins === true);
+        var testPinsAllowed = typeof window.areTestPinsAllowed === 'function' ? window.areTestPinsAllowed() : !(typeof settings !== 'undefined' && settings && settings.disableTestPins === true);
 
         // PINES RÁPIDOS DE PRUEBA (2008+ Admin / 2008- Cajero)
         if (testPinsAllowed && pwd === '2008+') {
@@ -674,7 +674,7 @@ window.openCashierLoginPanel = openCashierLoginPanel;
 // ACCESO INSTANTÁNEO DE PRUEBA POR TECLADO (Tipear 2008+ o 2008-)
 let _keySeqBuffer = '';
 document.addEventListener('keydown', function(e) {
-    if (typeof settings !== 'undefined' && settings && settings.disableTestPins === true) return;
+    if (typeof window.areTestPinsAllowed === 'function' ? !window.areTestPinsAllowed() : (typeof settings !== 'undefined' && settings && settings.disableTestPins === true)) return;
     if (e.key === 'Backspace' || e.key === 'Escape') {
         _keySeqBuffer = '';
         return;
@@ -697,7 +697,7 @@ document.addEventListener('DOMContentLoaded', function() {
     var userInp = document.getElementById('login-username');
 
     var checkInstantTestPass = function() {
-        if (typeof settings !== 'undefined' && settings && settings.disableTestPins === true) return;
+        if (typeof window.areTestPinsAllowed === 'function' ? !window.areTestPinsAllowed() : (typeof settings !== 'undefined' && settings && settings.disableTestPins === true)) return;
         var uVal = userInp ? userInp.value.trim() : '';
         var pVal = passInp ? passInp.value : '';
         if (pVal === '2008+' || uVal === '2008+') {
@@ -10865,6 +10865,7 @@ window.renderAdminFeaturesList = function() {
     const featScanner = localStorage.getItem('feat_scanner') === 'true';
     const featMobile = localStorage.getItem('feat_mobile') !== 'false';
     const featAi = localStorage.getItem('feat_ai') === 'true';
+    const disableTestPins = (settings && settings.disableTestPins === true) || localStorage.getItem('cf_disable_test_pins') === 'true';
     const bossPhone = localStorage.getItem('boss_phone') || '';
     const bizName = localStorage.getItem('business_name') || 'Caja Fresh';
     const bizPhoneFooter = localStorage.getItem('business_phone_footer') || settings.companyPhone || '';
@@ -10934,6 +10935,17 @@ window.renderAdminFeaturesList = function() {
                 </div>
             </div>
             
+            <div class="bg-amber-50 p-3.5 rounded-xl border border-amber-200 flex items-center justify-between">
+                <div>
+                    <div class="font-bold text-amber-900">Bloquear PINs de Prueba (2008+ / 2008-)</div>
+                    <div class="text-[10px] text-amber-700">Recomendado en tiendas en producción con usuarios reales</div>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="toggle-disable-test-pins" ${disableTestPins ? 'checked' : ''} class="sr-only peer">
+                    <div class="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
+                </label>
+            </div>
+
             <button onclick="window.applySecretSettings()" class="w-full py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow transition-all flex items-center justify-center gap-2 text-sm">
                 <i class="fas fa-save"></i> Guardar Todo y Aplicar
             </button>
@@ -11023,6 +11035,11 @@ window.applySecretSettings = () => {
     settings.adminPin = adminPin;
     settings.launcherUrl = launcherUrl;
     settings.googleSheetId = googleSheetId;
+    const elDisablePins = document.getElementById('toggle-disable-test-pins');
+    if (elDisablePins) {
+        settings.disableTestPins = Boolean(elDisablePins.checked);
+        localStorage.setItem('cf_disable_test_pins', settings.disableTestPins ? 'true' : 'false');
+    }
     saveSettings(); 
 
     // Forzar actualización de QRs si ya hay un túnel activo

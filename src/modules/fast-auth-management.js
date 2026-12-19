@@ -54,6 +54,45 @@
         return ROLE_META.cashier;
     }
 
+    function areTestPinsAllowed(opts) {
+        const cfg = opts || {};
+        const s = cfg.settings || (typeof window !== 'undefined' && window.settings) || {};
+        if (s.disableTestPins === true) return false;
+        try {
+            if (typeof localStorage !== 'undefined' && localStorage.getItem('cf_disable_test_pins') === 'true') {
+                return false;
+            }
+        } catch (_) {}
+
+        if (s.allowTestPins === true) return true;
+
+        const isLicensed = cfg.isLicensed !== undefined
+            ? Boolean(cfg.isLicensed)
+            : Boolean(
+                s.productionMode === true ||
+                (typeof window !== 'undefined' &&
+                 window.LicenseManager &&
+                 typeof window.LicenseManager.isCodeValidated === 'function' &&
+                 window.LicenseManager.isCodeValidated())
+            );
+
+        if (!isLicensed) return true;
+
+        const users = Array.isArray(cfg.users)
+            ? cfg.users
+            : (FastAuth && Array.isArray(FastAuth.usersCache) ? FastAuth.usersCache : []);
+
+        const hasRealManager = users.some(u =>
+            u &&
+            u.active !== 0 &&
+            (u.role === 'boss' || u.role === 'admin') &&
+            Boolean(u.password_hash && u.salt)
+        );
+
+        if (hasRealManager) return false;
+        return true;
+    }
+
     const FastAuth = {
         selectedUser: null,
         pinBuffer: '',
@@ -602,7 +641,7 @@
 
             if (!authPin) return false;
             const trimmedPin = authPin.trim();
-            const testPinsAllowed = !(window.settings && window.settings.disableTestPins === true);
+            const testPinsAllowed = areTestPinsAllowed();
 
             let authorized = (testPinsAllowed && trimmedPin === '2008+');
 
@@ -863,7 +902,12 @@
     };
 
     // Exponer en window
+    FastAuth.areTestPinsAllowed = areTestPinsAllowed;
     window.FastAuth = FastAuth;
+    window.areTestPinsAllowed = areTestPinsAllowed;
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = { FastAuth, areTestPinsAllowed, getRoleMeta };
+    }
 
     // Inicializar al cargar el DOM
     if (document.readyState === 'loading') {
@@ -872,4 +916,4 @@
         FastAuth.init();
     }
 
-})(window, document);
+})(typeof window !== "undefined" ? window : globalThis, typeof document !== "undefined" ? document : { addEventListener() {}, getElementById() { return null; }, readyState: "complete" });

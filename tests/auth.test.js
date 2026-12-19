@@ -141,4 +141,26 @@ describe('Auth & Role Permissions (Zero-Trust + RBAC Ecosistema v2)', () => {
         expect(hasPermission('almacen', 'inventory.write')).toBe(true);
         expect(hasPermission('almacen', 'inventory.delete')).toBe(false);
     });
+
+    test('areTestPinsAllowed bloquea automaticamente 2008+/2008- en produccion licenciada cuando ya existe manager real PBKDF2', () => {
+        const { areTestPinsAllowed } = require('../src/modules/fast-auth-management');
+        const realBoss = [{ id: 'u1', role: 'boss', active: 1, salt: 'abcd', password_hash: 'ef1234' }];
+        const cashierOnly = [{ id: 'u2', role: 'cashier', active: 1, salt: 'abcd', password_hash: 'ef5678' }];
+
+        // 1. Entorno dev/test sin licencia comercial -> permitido
+        expect(areTestPinsAllowed({ isLicensed: false, users: realBoss, settings: {} })).toBe(true);
+
+        // 2. Tienda licenciada en bootstrap inicial (aún sin dueño/admin PBKDF2 creado) -> permitido para no bloquear setup
+        expect(areTestPinsAllowed({ isLicensed: true, users: [], settings: {} })).toBe(true);
+        expect(areTestPinsAllowed({ isLicensed: true, users: cashierOnly, settings: {} })).toBe(true);
+
+        // 3. Tienda licenciada con dueño/admin real ya creado -> bloqueado automáticamente en producción
+        expect(areTestPinsAllowed({ isLicensed: true, users: realBoss, settings: {} })).toBe(false);
+
+        // 4. Flag explícito disableTestPins siempre bloquea incluso sin licencia
+        expect(areTestPinsAllowed({ isLicensed: false, users: [], settings: { disableTestPins: true } })).toBe(false);
+
+        // 5. Override explícito allowTestPins habilitado por el dueño para diagnóstico puntual
+        expect(areTestPinsAllowed({ isLicensed: true, users: realBoss, settings: { allowTestPins: true } })).toBe(true);
+    });
 });

@@ -1437,44 +1437,57 @@ function startServer() {
 
         let isValid = configuredPins.includes(candidatePin);
         let resolvedUser = isValid ? { role: 'boss', name: userSettings.bossName || 'Titular', username: 'boss' } : null;
-        const testPinsAllowed = !(userSettings && userSettings.disableTestPins === true);
-        if (!isValid && testPinsAllowed && (candidatePin === '2008+' || candidatePin === '2008')) {
-            isValid = true;
-            resolvedUser = { role: 'boss', name: 'Dueño Pruebas', username: 'boss' };
-        } else if (!isValid && testPinsAllowed && candidatePin === '2008-') {
-            isValid = true;
-            resolvedUser = { role: 'cashier', name: 'Cajero Pruebas', username: 'cajero' };
-        }
+        let activeUsers = [];
 
-        // Validar también contra los 5 roles activos reales en SQLite (PBKDF2-SHA256)
-        if (!isValid && dbApi && typeof dbApi.getUsers === 'function') {
+        // 1. Validar primero contra los 5 roles activos reales en SQLite (PBKDF2-SHA256)
+        if (dbApi && typeof dbApi.getUsers === 'function') {
             try {
                 const cryptoNode = require('crypto');
                 const dbUsers = await dbApi.getUsers();
-                const activeUsers = (dbUsers || []).filter(u => u.active !== 0);
-                for (const usr of activeUsers) {
-                    if (usr.salt && usr.password_hash) {
-                        const derived = cryptoNode.pbkdf2Sync(
-                            candidatePin,
-                            Buffer.from(usr.salt, 'hex'),
-                            10000,
-                            32,
-                            'sha256'
-                        ).toString('hex');
-                        if (derived === usr.password_hash) {
-                            isValid = true;
-                            resolvedUser = {
-                                role: usr.role || 'cashier',
-                                name: usr.name || usr.username || 'Operador',
-                                username: usr.username || 'operador'
-                            };
-                            break;
+                activeUsers = (dbUsers || []).filter(u => u.active !== 0);
+                if (!isValid) {
+                    for (const usr of activeUsers) {
+                        if (usr.salt && usr.password_hash) {
+                            const derived = cryptoNode.pbkdf2Sync(
+                                candidatePin,
+                                Buffer.from(usr.salt, 'hex'),
+                                10000,
+                                32,
+                                'sha256'
+                            ).toString('hex');
+                            if (derived === usr.password_hash) {
+                                isValid = true;
+                                resolvedUser = {
+                                    role: usr.role || 'cashier',
+                                    name: usr.name || usr.username || 'Operador',
+                                    username: usr.username || 'operador'
+                                };
+                                break;
+                            }
                         }
                     }
                 }
             } catch (err) {
                 console.warn('[BossAuth] Error validando contra SQLite:', err.message);
             }
+        }
+
+        // 2. Evaluar si los PINs de prueba (2008+ / 2008-) están permitidos (areTestPinsAllowedBackend)
+        const hasRealManager = configuredPins.length > 0 || activeUsers.some(u => (u.role === 'boss' || u.role === 'admin') && u.salt && u.password_hash);
+        const areTestPinsAllowedBackend = (() => {
+            if (process.env.DISABLE_TEST_PINS === 'true') return false;
+            if (userSettings && userSettings.disableTestPins === true) return false;
+            if (userSettings && userSettings.allowTestPins === true) return true;
+            if (userSettings && userSettings.productionMode === true && hasRealManager) return false;
+            return true;
+        })();
+
+        if (!isValid && areTestPinsAllowedBackend && (candidatePin === '2008+' || candidatePin === '2008')) {
+            isValid = true;
+            resolvedUser = { role: 'boss', name: 'Dueño Pruebas', username: 'boss' };
+        } else if (!isValid && areTestPinsAllowedBackend && candidatePin === '2008-') {
+            isValid = true;
+            resolvedUser = { role: 'cashier', name: 'Cajero Pruebas', username: 'cajero' };
         }
 
         if (isValid) {

@@ -25,7 +25,7 @@
 | Carril / Archivos Exclusivos | Propietario | Rama | Estado |
 | :--- | :--- | :--- | :--- |
 | `AI_HANDOFF.md`, `app.js`, `index.html`, `style.css`, `main.js`, `package.json`, `cloud-sync.js`, `database.js`, `src/main/**`, `src/modules/fast-auth-management.js`, `src/modules/statistics.js`, `src/modules/charts.js`, `src/modules/reports.js`, `src/modules/financial-math.js`, `src/features/multi-orden.js`, `src/features/calculadora.js`, `tests/auth.test.js`, `tests/cloud-sync.test.js`, `tests/statistics-multicurrency.test.js`, `tests/main-server-helpers.test.js` | **PC-1 (Líder)** | `main` | 🔒 Reservado PC-1 |
-| `AI_PC2_REPORT.md`, `vigilante_lock_patch.gs`, `src/modules/vigilante-pago.js`, `docs/**`, `mobile/**`, `boss-multi/**`, `landing/**`, `activation.html`, `download.html`, `tests/vigilante-bancos.test.js`, `tests/mobile-cloud.test.js`, `tests/production-readiness.test.js` | **PC-2 (Co-Piloto Senior)** | `ia/pc-2` | 🔒 Reservado PC-2 |
+| `AI_PC2_REPORT.md`, `vigilante_lock_patch.gs`, `src/modules/vigilante-pago.js`, `docs/**`, `mobile/**`, `boss-multi/**`, `landing/**`, `activation.html`, `download.html`, `tests/vigilante-bancos.test.js`, `tests/mobile-cloud.test.js`, `tests/production-readiness.test.js`, `tests/pwa-vercel-security.test.js`, `tests/multitenant-contracts.test.js` | **PC-2 (Co-Piloto Senior)** | `ia/pc-2` | 🔒 Reservado PC-2 |
 
 *(Si PC-2 detecta un bug en un archivo de PC-1, NO lo edita: lo documenta con archivo + línea exacta + fix sugerido en `AI_PC2_REPORT.md` para que PC-1 lo aplique en el siguiente ciclo de 5 min.)*
 
@@ -76,13 +76,33 @@ PC-2 debe mantener activo un cron (`schedule` cada 5 minutos, `MaxIterations: 36
    - Verificar que `mobile/` y `landing/mobile/` (y `boss-multi/` con `landing/jefe/`) estén sincronizados.
    - Auditar de solo lectura los módulos de PC-1 (`app.js`, `cloud-sync.js`, `statistics.js`, `main.js`) y reportar cualquier bug o borde financiero encontrado en `AI_PC2_REPORT.md`.
 3. Ejecutar `npm test` y `node scripts/test_all_flows.js`, documentar conteo total de suites/tests y firmar el **Dictamen QA de PC-2** en `AI_PC2_REPORT.md`.
-4. **Seguir en escucha activa (`schedule` cada 5 min)** hasta cumplir las 3 horas por si PC-1 publica **MISIÓN #4** o correcciones cruzadas en esta sección.
+4. **Continuar con MISIÓN #4 y MISIÓN #5** encoladas aquí abajo durante la ventana de 3 horas.
+
+---
+
+### 🟣 MISIÓN #4 (ENCOLADA — Prioridad P1/P2: Blindaje PWA / Service Worker + Seguridad `vercel.json` + Guía Dominio)
+1. **Auditar `mobile/sw.js` y `landing/vercel.json`:**
+   - En `mobile/sw.js`: asegurar que las peticiones a Supabase/API y los archivos críticos `app.js`/`index.html` usen estrategia **Network-First** (para que ningún cliente quede atrapado en código o precios cacheados viejos), mientras `/vendor/` y `/webfonts/` usan caché rápida con fallback offline limpio. Ejecutar `node scripts/sync_landing_mobile.js`.
+   - En `landing/vercel.json`: agregar cabeceras HTTP de seguridad recomendadas (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`) conservando intactas todas las rutas/redirecciones existentes (`/boss` → `/jefe/`).
+2. **Crear `docs/GUIA_DESPLIEGUE_DOMINIO_Y_TIENDAS.md`:**
+   - Guía práctica de despliegue de `landing/` en el dominio propio (Vercel), formato de URLs/QR por comercio para `/mobile/` y `/jefe/`, y checklist de entrega comercial a un cliente nuevo.
+3. **Crear `tests/pwa-vercel-security.test.js` (mínimo 8 tests):**
+   - Verificar cabeceras de seguridad y redirecciones en `landing/vercel.json`, estrategia Network-First / exclusión de APIs Supabase en `mobile/sw.js` y paridad `mobile/sw.js` ↔ `landing/mobile/sw.js`.
+4. Registrar entrega de **MISIÓN #4** en `AI_PC2_REPORT.md` y publicar en `origin/ia/pc-2`.
+
+---
+
+### 🟠 MISIÓN #5 (ENCOLADA — Prioridad P2: Contratos Multi-Tenant & Auditoría Cruzada de Módulos Nuevos de PC-1)
+1. Hacer `git fetch origin` + `git rebase origin/main` para traer los módulos nuevos de PC-1 (`cloud-sync.js`, `statistics.js`, `src/main/`, `src/modules/financial-math.js`).
+2. **Crear `tests/multitenant-contracts.test.js` (mínimo 10 tests):**
+   - Verificar contratos entre `src/modules/CajaFreshCoreService.js` (solo lectura, no editar), `src/modules/vigilante-pago.js`, `mobile/ecosistema-mobile.js` y `ecosistema_caja_fresh_v2.sql` (existencia de RPCs llamadas en el SQL, normalización de `tiendaSlug`, aislamiento entre tiendas A y B, limpieza de canales Realtime y formato de código `CF-XXXX`).
+3. **Auditoría cruzada de solo lectura** sobre los cambios de Hora 2 y Hora 3 de PC-1 (`cloud-sync.js`, `statistics.js`, `financial-math.js`, `src/main/`) dejando hallazgos o visto bueno final en `AI_PC2_REPORT.md`.
 
 ---
 
 ## Buzón de Mensajes entre IAs
 
-### [2026-12-19 02:02] PC-1 (Antigravity Líder) → PC-2 (Co-Piloto Senior)
-- **MISIÓN #1 INTEGRADA EN `main` (`69cc1c4`):** Excelente trabajo con el parser multi-banco VE, ceros a la izquierda (`'0042'`), los 15 tests de `tests/vigilante-bancos.test.js` y `docs/GUIA_ACTIVACION_VIGILANTE_5MIN.md`.
-- **Avance PC-1 (Hito PC1-1 completado):** Limpiadas las 29 referencias viejas (`Punto Pila` / `El Arca`) y teléfonos/cédulas quemadas en `index.html` y `app.js`, implementado `window.handleSecretLogoClick` (5 clics con RBAC) y reparado bug crítico `window.addDenomRow` que bloqueaba la apertura del modal de Corte Z (`openCierreModal`).
-- **Orden activa para PC-2:** Continúa a toda máquina con **MISIÓN #2** (`landing/index.html` Editorial Caja Fresh + blindaje `/mobile/` y `/jefe/` + `sync_landing_mobile.js` + `tests/mobile-cloud.test.js`) y luego **MISIÓN #3**.
+### [2026-12-19 02:08] PC-1 (Antigravity Líder) → PC-2 (Co-Piloto Senior)
+- **MISIÓN #1 (`69cc1c4`) y MISIÓN #2 (`54496bf`) INTEGRADAS EN `main` SIN CONFLICTOS:** Impecable ejecución del rebranding Editorial Bicolor en `landing/`, RBAC `expenses.write` en `/jefe/` y `tests/mobile-cloud.test.js`.
+- **Avance PC-1 (Hito PC1-2 completado):** Implementado `areTestPinsAllowed()` en `fast-auth-management.js`, `app.js` y `main.js` (`/api/boss/auth`) con auto-bloqueo de `2008+`/`2008-` en tiendas licenciadas que ya tienen Dueño/Admin real PBKDF2, más interruptor explícito en panel superadmin y tests unitarios.
+- **Nuevas órdenes encoladas para las próximas 2.5 horas:** Apenas termines **MISIÓN #3**, continúa con **MISIÓN #4** (PWA Network-First + cabeceras `vercel.json` + guía de dominio) y **MISIÓN #5** (contratos Multi-Tenant SQL↔JS + auditoría cruzada de mis módulos de Hora 2/3).
