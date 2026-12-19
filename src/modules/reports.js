@@ -3,10 +3,11 @@
  * Wrapper + mejoras: filtro por fecha, desglose por método, cuadre de caja.
  */
 
-window.Reports = window.Reports || {};
+var _reportsRoot = typeof window !== 'undefined' ? window : globalThis;
+_reportsRoot.Reports = _reportsRoot.Reports || {};
 
 (function() {
-    var NS = window.Reports;
+    var NS = _reportsRoot.Reports;
 
     NS.render = function(filteredSales) {
         if (typeof window.renderReports === 'function') {
@@ -114,16 +115,60 @@ window.Reports = window.Reports || {};
 
     // ── Desglose por método de pago ──
 
-    NS.showPaymentBreakdown = function(salesList) {
-        salesList = salesList || window.sales || [];
+    function normalizeReportMethod(method) {
+        var m = String(method || 'other').toLowerCase().trim();
+        if (m === 'cash-usd' || m === 'usd' || m === 'efectivo_usd') return 'cash-usd';
+        if (m === 'cash-ves' || m === 'ves' || m === 'bs' || m === 'efectivo_bs') return 'cash-ves';
+        if (m === 'cash-eur' || m === 'eur' || m === 'efectivo_eur') return 'cash-eur';
+        if (m === 'card-ves' || m === 'card' || m === 'punto' || m === 'punto_bs') return 'card-ves';
+        if (m === 'pago-movil' || m === 'pm-ves' || m === 'pagomovil' || m === 'pago_movil') return 'pago-movil';
+        if (m === 'transfer-ves' || m === 'transfer' || m === 'transferencia') return 'transfer-ves';
+        if (m === 'credito' || m === 'credit' || m === 'fiado') return 'Credito';
+        return method || 'other';
+    }
+
+    NS.normalizeReportMethod = normalizeReportMethod;
+
+    NS.showPaymentBreakdown = function(salesList, fallbackRate) {
+        salesList = salesList || (typeof window !== 'undefined' && window.sales) || [];
+        var settingsObj = (typeof window !== 'undefined' && window.settings) || {};
+        var baseRate = Number(fallbackRate || settingsObj.exchangeRate || settingsObj.dollarRate) > 0
+            ? Number(fallbackRate || settingsObj.exchangeRate || settingsObj.dollarRate)
+            : 1;
+        var euroRate = Number(settingsObj.euroRate) > 0 ? Number(settingsObj.euroRate) : baseRate;
 
         var breakdown = {};
         salesList.forEach(function(s) {
-            if (s.status === 'voided' || s.status === 'void') return;
-            var method = s.method || 'other';
-            if (!breakdown[method]) breakdown[method] = { totalUSD: 0, totalVES: 0, count: 0 };
-            breakdown[method].totalUSD += Number(s.totalUSD) || 0;
-            breakdown[method].totalVES += Number(s.totalVES) || 0;
+            if (!s || s.voided === true || s.status === 'voided' || s.status === 'void' || s.status === 'cancelled') return;
+            var rate = Number(s.exchangeRate) > 0 ? Number(s.exchangeRate) : baseRate;
+
+            if (Array.isArray(s.payments) && s.payments.length > 0) {
+                s.payments.forEach(function(part) {
+                    var m = normalizeReportMethod(part.method);
+                    if (!breakdown[m]) breakdown[m] = { totalUSD: 0, totalVES: 0, totalEUR: 0, count: 0 };
+                    var usd = Number(part.amountUSD ?? part.amount) || 0;
+                    var ves = Number(part.amountVES) || 0;
+                    var eur = Number(part.amountEUR) || 0;
+                    if (usd === 0 && eur > 0 && rate > 0) usd = (eur * euroRate) / rate;
+                    if (usd === 0 && ves > 0 && rate > 0) usd = ves / rate;
+                    if (ves === 0 && eur > 0) ves = eur * euroRate;
+                    if (ves === 0 && usd > 0) ves = usd * rate;
+                    breakdown[m].totalUSD += usd;
+                    breakdown[m].totalVES += ves;
+                    breakdown[m].totalEUR += eur;
+                    breakdown[m].count++;
+                });
+                return;
+            }
+
+            var method = normalizeReportMethod(s.method);
+            if (!breakdown[method]) breakdown[method] = { totalUSD: 0, totalVES: 0, totalEUR: 0, count: 0 };
+            var sUSD = Number(s.totalUSD ?? s.total_usd ?? s.total) || 0;
+            var sVES = Number(s.totalVES) || (sUSD * rate);
+            var sEUR = Number(s.totalEUR) || 0;
+            breakdown[method].totalUSD += sUSD;
+            breakdown[method].totalVES += sVES;
+            breakdown[method].totalEUR += sEUR;
             breakdown[method].count++;
         });
 
@@ -235,42 +280,79 @@ window.Reports = window.Reports || {};
         });
     };
 
+    NS.computeCashDifferences = function(expected, counted, exchangeRate) {
+        var exp = expected || {};
+        var cnt = counted || {};
+        var rate = Number(exchangeRate) > 0 ? Number(exchangeRate) : 1;
+
+        // Separación estricta: efectivo físico en gaveta vs vouchers de punto vs pagos bancarios
+        var expectedCashUSD = Number(exp['cash-usd'] && exp['cash-usd'].totalUSD) || 0;
+        var expectedCashVES = Number(exp['cash-ves'] && exp['cash-ves'].totalVES) || 0;
+        var expectedCardVES = Number(exp['card-ves'] && exp['card-ves'].totalVES) || 0;
+
+        var cashUSD = Number(cnt.cashUSD) || 0;
+        var cashVES = Number(cnt.cashVES) || 0;
+        var cardVES = Number(cnt.cardVES) || 0;
+
+        var diffUSD = cashUSD - expectedCashUSD;
+        var diffVES = cashVES - expectedCashVES;
+        var diffCardVES = cardVES - expectedCardVES;
+
+        return {
+            expectedCashUSD: expectedCashUSD,
+            expectedCashVES: expectedCashVES,
+            expectedCardVES: expectedCardVES,
+            diffUSD: diffUSD,
+            diffVES: diffVES,
+            diffVESInUSD: diffVES / rate,
+            diffCardVES: diffCardVES,
+            diffCardInUSD: diffCardVES / rate
+        };
+    };
+
     NS._calcDifference = function(expected) {
         var cashUSD = parseFloat(document.getElementById('rec-cash-usd').value) || 0;
         var cashVES = parseFloat(document.getElementById('rec-cash-ves').value) || 0;
         var cardTotal = parseFloat(document.getElementById('rec-card-total').value) || 0;
+        var rate = (typeof window !== 'undefined' && window.settings && window.settings.exchangeRate) || 1;
 
-        var expectedUSD = (expected['cash-usd']?.totalUSD || 0) + (expected['cash-eur']?.totalUSD || 0);
-        var expectedVES = (expected['cash-ves']?.totalVES || 0) + (expected['card-ves']?.totalVES || 0) + (expected['pago-movil']?.totalVES || 0);
-
-        var rate = (window.settings && window.settings.exchangeRate) || 1;
-
-        var diffUSD = cashUSD - expectedUSD;
-        var diffVES = cashVES - expectedVES;
+        var res = NS.computeCashDifferences(expected, {
+            cashUSD: cashUSD,
+            cashVES: cashVES,
+            cardVES: cardTotal
+        }, rate);
 
         var diffEl = document.getElementById('rec-difference');
-        if (!diffEl) return;
+        if (!diffEl) return res;
 
         var html = '';
-        if (expectedUSD > 0) {
-            var signUSD = diffUSD >= 0 ? '+' : '';
-            var colorUSD = Math.abs(diffUSD) < 1 ? 'var(--green)' : (diffUSD >= 0 ? 'var(--amber)' : 'var(--red)');
+        if (res.expectedCashUSD > 0 || cashUSD > 0) {
+            var signUSD = res.diffUSD >= 0 ? '+' : '';
+            var colorUSD = Math.abs(res.diffUSD) < 1 ? 'var(--green)' : (res.diffUSD >= 0 ? 'var(--amber)' : 'var(--red)');
             html += '<div class="diff-line" style="color:' + colorUSD + '">' +
-                'Diferencia USD: <strong>' + signUSD + '$' + diffUSD.toFixed(2) + '</strong>' +
-                (Math.abs(diffUSD) > 5 ? ' ⚠️ Revisar' : ' ✓') +
+                'Efectivo USD: <strong>' + signUSD + '$' + res.diffUSD.toFixed(2) + '</strong>' +
+                (Math.abs(res.diffUSD) > 5 ? ' ⚠️ Revisar' : ' ✓') +
             '</div>';
         }
-        if (expectedVES > 0) {
-            var diffVESConv = diffVES / rate;
-            var signVES = diffVES >= 0 ? '+' : '';
-            var colorVES = Math.abs(diffVESConv) < 1 ? 'var(--green)' : (diffVES >= 0 ? 'var(--amber)' : 'var(--red)');
+        if (res.expectedCashVES > 0 || cashVES > 0) {
+            var signVES = res.diffVES >= 0 ? '+' : '';
+            var colorVES = Math.abs(res.diffVESInUSD) < 1 ? 'var(--green)' : (res.diffVES >= 0 ? 'var(--amber)' : 'var(--red)');
             html += '<div class="diff-line" style="color:' + colorVES + '">' +
-                'Diferencia BS: <strong>' + signVES + 'Bs ' + diffVES.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,') + '</strong>' +
-                (Math.abs(diffVESConv) > 5 ? ' ⚠️ Revisar' : ' ✓') +
+                'Efectivo Bs: <strong>' + signVES + 'Bs ' + res.diffVES.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,') + '</strong>' +
+                (Math.abs(res.diffVESInUSD) > 5 ? ' ⚠️ Revisar' : ' ✓') +
+            '</div>';
+        }
+        if (res.expectedCardVES > 0 || cardTotal > 0) {
+            var signCard = res.diffCardVES >= 0 ? '+' : '';
+            var colorCard = Math.abs(res.diffCardInUSD) < 1 ? 'var(--green)' : (res.diffCardVES >= 0 ? 'var(--amber)' : 'var(--red)');
+            html += '<div class="diff-line" style="color:' + colorCard + '">' +
+                'Punto / Tarjeta Bs: <strong>' + signCard + 'Bs ' + res.diffCardVES.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,') + '</strong>' +
+                (Math.abs(res.diffCardInUSD) > 5 ? ' ⚠️ Revisar' : ' ✓') +
             '</div>';
         }
 
         diffEl.innerHTML = html || '<div class="diff-line" style="color:var(--green)">✓ Sin diferencias — cuadre perfecto</div>';
+        return res;
     };
 
     // ── Estilos ──
@@ -384,5 +466,9 @@ window.Reports = window.Reports || {};
         `;
         document.head.appendChild(css);
     };
+
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = NS;
+    }
 
 })();

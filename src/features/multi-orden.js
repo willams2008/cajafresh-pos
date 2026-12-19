@@ -12,7 +12,15 @@
  *   MultiOrder.init();
  */
 
-window.MultiOrder = (function() {
+var _moRoot = typeof window !== 'undefined' ? window : globalThis;
+_moRoot.MultiOrder = (function() {
+
+    function _unitPriceUSD(item) {
+        if (!item) return 0;
+        var promo = Number(item.promoPrice);
+        if (promo > 0) return promo;
+        return Number(item.unitPriceUSD ?? item.priceUSD ?? item.price) || 0;
+    }
 
     // ──────────────────────────────────────────────
     // ESTADO
@@ -148,7 +156,7 @@ window.MultiOrder = (function() {
         if (prevOrder && typeof cart !== 'undefined') {
             prevOrder.items = JSON.parse(JSON.stringify(cart));
             prevOrder.itemCount = cart.reduce(function(sum, item) { return sum + (Number(item.qty) || 0); }, 0);
-            prevOrder.totalUSD = cart.reduce(function(sum, item) { return sum + ((Number(item.priceUSD) || Number(item.price) || 0) * (Number(item.qty) || 0)); }, 0);
+            prevOrder.totalUSD = cart.reduce(function(sum, item) { return sum + (_unitPriceUSD(item) * (Number(item.qty) || 0)); }, 0);
             prevOrder.status = 'waiting';
         }
 
@@ -410,7 +418,7 @@ window.MultiOrder = (function() {
             var timerClass = elapsed > 600 ? 'timer-critical' : (elapsed > 300 ? 'timer-warn' : 'timer-ok');
 
             var itemsTotal = order.items ? order.items.reduce(function(sum, item) {
-                return sum + ((Number(item.priceUSD) || Number(item.price) || 0) * (Number(item.qty) || 0));
+                return sum + (_unitPriceUSD(item) * (Number(item.qty) || 0));
             }, 0) : 0;
 
             var card = document.createElement('div');
@@ -542,12 +550,11 @@ window.MultiOrder = (function() {
         css.textContent = `
             .order-bar-container {
                 width: 100%;
-                background: linear-gradient(135deg, #fef3c7 0%, #fde68a 50%, #fbbf24 100%);
-                border-bottom: 3px solid #d97706;
-                padding: 10px 16px;
+                background: #F7F6F2;
+                border-bottom: 1px solid #D8D5CC;
+                padding: 8px 16px;
                 z-index: 50;
                 position: relative;
-                box-shadow: 0 4px 12px rgba(217,119,6,0.15);
             }
             .multiorder-wrapper {
                 display: flex;
@@ -555,25 +562,24 @@ window.MultiOrder = (function() {
                 gap: 10px;
             }
             .multiorder-btn-new {
-                width: 52px;
-                height: 60px;
-                border-radius: 10px;
-                border: 3px dashed #b45309;
-                background: rgba(255,255,255,0.5);
-                color: #92400e;
-                font-size: 22px;
+                width: 48px;
+                height: 56px;
+                border-radius: 4px;
+                border: 1.5px dashed #8E8B82;
+                background: #FFFFFF;
+                color: #141413;
+                font-size: 18px;
                 cursor: pointer;
                 flex-shrink: 0;
-                transition: all 0.2s;
+                transition: all 0.15s;
                 display: flex;
                 align-items: center;
                 justify-content: center;
             }
             .multiorder-btn-new:hover {
-                border-color: #78350f;
-                color: #78350f;
-                background: rgba(255,255,255,0.85);
-                transform: scale(1.05);
+                border-color: #1D4ED8;
+                color: #1D4ED8;
+                background: #EFF6FF;
             }
             .multiorder-cards {
                 display: flex;
@@ -766,7 +772,11 @@ window.MultiOrder = (function() {
         getActiveOrder: getActiveOrder,
         getAllOrders: getAllOrders,
         getOrdersCount: getOrdersCount,
-        getOrderWaitTime: getOrderWaitTime
+        getOrderWaitTime: getOrderWaitTime,
+        _unitPriceUSD: _unitPriceUSD
     };
 
 })();
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = _moRoot.MultiOrder;
+}

@@ -9,7 +9,8 @@
  *   POSCalculator.init('calculadora-container');
  */
 
-window.POSCalculator = (function() {
+var _calcRoot = typeof window !== 'undefined' ? window : globalThis;
+_calcRoot.POSCalculator = (function() {
 
     var displayValue = '0';
     var previousValue = '';
@@ -126,7 +127,7 @@ window.POSCalculator = (function() {
     }
 
     function pressDigit(digit) {
-        if (shouldResetDisplay) {
+        if (displayValue === 'Error' || shouldResetDisplay) {
             displayValue = String(digit);
             shouldResetDisplay = false;
         } else {
@@ -140,8 +141,12 @@ window.POSCalculator = (function() {
     }
 
     function pressOp(op) {
+        if (displayValue === 'Error') {
+            displayValue = '0';
+        }
         if (operation && !shouldResetDisplay) {
             calculate();
+            if (displayValue === 'Error') return;
         }
         previousValue = displayValue;
         operation = op;
@@ -194,8 +199,14 @@ window.POSCalculator = (function() {
     }
 
     function backspace() {
+        if (displayValue === 'Error') {
+            displayValue = '0';
+            shouldResetDisplay = false;
+            updateDisplay();
+            return;
+        }
         if (shouldResetDisplay) return;
-        if (displayValue.length <= 1) {
+        if (displayValue.length <= 1 || (displayValue.length === 2 && displayValue.startsWith('-'))) {
             displayValue = '0';
         } else {
             displayValue = displayValue.slice(0, -1);
@@ -204,12 +215,30 @@ window.POSCalculator = (function() {
     }
 
     function toggleSign() {
+        if (displayValue === 'Error') {
+            displayValue = '0';
+            updateDisplay();
+            return;
+        }
         if (displayValue !== '0') {
             displayValue = displayValue.startsWith('-')
                 ? displayValue.slice(1)
                 : '-' + displayValue;
         }
         updateDisplay();
+    }
+
+    function convertWithRate(rate, direction) {
+        var r = Number(rate);
+        if (!Number.isFinite(r) || r <= 0 || displayValue === 'Error') return displayValue;
+        var val = parseFloat(displayValue);
+        if (!Number.isFinite(val)) return displayValue;
+        var converted = direction === 'bs-to-usd' ? (val / r) : (val * r);
+        converted = Math.round(converted * 100) / 100;
+        displayValue = String(converted);
+        shouldResetDisplay = true;
+        updateDisplay();
+        return displayValue;
     }
 
     function pressDot() {
@@ -347,11 +376,11 @@ window.POSCalculator = (function() {
                 max-width: 100%;
             }
             .calc-wrapper {
-                background: #1e293b;
-                border-radius: 20px;
+                background: #141413;
+                border-radius: 6px;
                 overflow: hidden;
-                border: 1px solid #334155;
-                box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+                border: 1px solid #2E2E2B;
+                box-shadow: 0 6px 20px rgba(0,0,0,0.18);
                 max-width: 320px;
             }
             .calc-header {
@@ -520,9 +549,13 @@ window.POSCalculator = (function() {
         toggle: toggle,
         sendToCart: sendToCart,
         copyResult: copyResult,
+        convertWithRate: convertWithRate,
         getDisplayValue: function() { return displayValue; }
     };
 
 })();
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = _calcRoot.POSCalculator;
+}
 
 
