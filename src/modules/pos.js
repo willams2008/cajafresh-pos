@@ -90,11 +90,11 @@ window.POS = window.POS || {};
 
             // Mostrar hint
             setTimeout(function() {
-                var cartEl = document.getElementById('cart-items-container');
+                var cartEl = document.getElementById('cart-items') || document.getElementById('cart-items-container');
                 if (cartEl) {
                     var note = document.createElement('div');
-                    note.style.cssText = 'background:#fef3c7;padding:6px 10px;border-radius:8px;font-size:11px;font-weight:600;color:#92400e;margin-bottom:6px;display:flex;align-items:center;gap:6px;';
-                    note.innerHTML = '<i class="fas fa-history"></i> Carrito recuperado de la sesión anterior';
+                    note.style.cssText = 'background:#EFF6FF;border:1px solid #BFDBFE;padding:7px 10px;border-radius:4px;font-size:11px;font-weight:700;color:#1E3A8A;margin-bottom:8px;display:flex;align-items:center;gap:6px;';
+                    note.innerHTML = '<i class="fas fa-history"></i> Orden recuperada de la sesión anterior';
                     cartEl.insertBefore(note, cartEl.firstChild);
                     setTimeout(function() { note.remove(); }, 8000);
                 }

@@ -1,0 +1,40 @@
+/* mobile/mobile.css — Estilos críticos Editorial Bicolor para arranque rápido en 4G */
+:root {
+    --cf-ink: #141413;
+    --cf-paper: #F7F6F2;
+    --cf-card: #FFFFFF;
+    --cf-border: #DFDDD4;
+    --cf-cobalt: #1D4ED8;
+    --cf-muted: #6B6860;
+}
+
+body {
+    background-color: var(--cf-paper);
+    color: var(--cf-ink);
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+.product-card {
+    background: var(--cf-card);
+    border: 1px solid var(--cf-border);
+    border-radius: 6px;
+}
+
+.product-card:active {
+    transform: scale(0.98);
+}
+
+.btn-editorial {
+    background-color: var(--cf-ink);
+    color: var(--cf-paper);
+    border-radius: 4px;
+    font-weight: 800;
+}
+
+.btn-cobalt {
+    background-color: var(--cf-cobalt);
+    color: #FFFFFF;
+    border-radius: 4px;
+    font-weight: 800;
+}

@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Caja Fresh — Catálogo Digital</title>
+    
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#141413">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="stylesheet" href="/vendor/fontawesome.min.css">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="mobile.css">
+    <script src="/vendor/tailwindcss.js"></script>
+    <script>if(!window.tailwind){document.write('<script src="https://cdn.tailwindcss.com"><\/script>')}</script>
+    <script src="/socket.io/socket.io.js" onerror="window.__cfNoSocketIO=true"></script>
+    <script>if(typeof window.io!=='function'){window.io=function(){return{connected:false,on:function(){return this;},emit:function(){return this;},off:function(){return this;},close:function(){}};};}</script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    
+    <style>
+        body { 
+            font-family: 'Plus Jakarta Sans', -apple-system, sans-serif; 
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+            overscroll-behavior-y: contain;
+            background-color: #F7F6F2;
+            color: #141413;
+        }
+
+        * { -ms-overflow-style: none; scrollbar-width: none; }
+        ::-webkit-scrollbar { display: none; }
+        
+        .product-card {
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .product-card:active {
+            transform: scale(0.98);
+        }
+
+        .cart-pill-anim {
+            animation: slideUpFloat 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes slideUpFloat {
+            from { transform: translateY(100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden antialiased bg-[#F7F6F2] text-[#141413]">
+
+    <!-- HEADER LIMPIO & MINIMALISTA -->
+    <header class="bg-white sticky top-0 z-30 px-4 pt-3 pb-2.5 border-b border-[#E2DFD7] shrink-0">
+        <div class="flex justify-between items-center mb-2.5">
+            <div>
+                <h1 id="mobile-header-title" class="text-base font-extrabold text-[#141413] tracking-tight leading-none">
+                    CAJA FRESH
+                </h1>
+                <div class="flex items-center gap-2 mt-1">
+                    <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        Abierto
+                    </span>
+                    <span class="text-slate-300 text-xs">•</span>
+                    <span class="text-[11px] font-medium text-slate-500 font-mono">
+                        Tasa: <span class="text-slate-800 font-bold" id="rate-display">--</span> Bs/$
+                    </span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <!-- Botón Scanner QR -->
+                <button id="sync-qr-btn" class="w-9 h-9 bg-[#F7F6F2] hover:bg-[#EAE7DF] text-[#141413] border border-[#E2DFD7] rounded-lg flex items-center justify-center text-sm active:scale-95 transition-all" title="Vincular con Caja">
+                    <i class="fas fa-qrcode"></i>
+                </button>
+
+                <!-- Carrito Header -->
+                <div class="relative" id="cart-trigger">
+                    <button class="w-9 h-9 bg-[#141413] hover:bg-[#262623] text-[#F7F6F2] rounded-lg flex items-center justify-center text-sm active:scale-95 transition-all shadow-sm">
+                        <i class="fas fa-shopping-bag"></i>
+                    </button>
+                    <span id="cart-count" class="hidden absolute -top-1.5 -right-1.5 bg-[#1D4ED8] text-white text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center border-2 border-white shadow-sm">0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- BUSCADOR LIMPIO -->
+        <div class="relative">
+            <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+            <input type="text" id="search-input" placeholder="Buscar productos..." 
+                class="w-full bg-[#F7F6F2] focus:bg-white border border-[#E2DFD7] focus:border-[#1D4ED8] text-[#141413] rounded-lg py-2 pl-9 pr-8 text-xs font-medium placeholder-slate-400 outline-none transition-all">
+            <button id="clear-search-btn" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs w-5 h-5 rounded-full flex items-center justify-center">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- CATEGORÍAS DINÁMICAS (Solo las que existan en inventario) -->
+    <div class="px-4 py-2 overflow-x-auto flex items-center gap-1.5 bg-white border-b border-[#E2DFD7] shrink-0" id="categories-container">
+        <button class="cat-btn active px-3.5 py-1.5 rounded-lg bg-[#141413] text-[#F7F6F2] text-xs font-bold whitespace-nowrap" data-category="Todos">
+            Todos
+        </button>
+    </div>
+
+    <!-- LISTA DE PRODUCTOS (Con Control de Stock) -->
+    <main class="flex-1 overflow-y-auto p-4" id="main-content">
+        <div class="flex items-center justify-between mb-3 px-0.5">
+            <h3 class="font-bold text-slate-500 uppercase tracking-wider text-[11px]" id="category-title">
+                Todos los Productos
+            </h3>
+            <span id="results-count" class="text-[11px] font-medium text-slate-400">
+                0 productos
+            </span>
+        </div>
+
+        <div id="product-list" class="pb-24">
+            <div class="flex flex-col items-center justify-center h-48 text-center py-8">
+                <div class="w-8 h-8 border-2 border-slate-300 border-t-slate-800 rounded-full animate-spin mb-3"></div>
+                <p class="text-slate-400 text-xs font-medium">Cargando catálogo...</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- BARRA FLOTANTE DE PEDIDO -->
+    <div id="floating-cart-bar" class="hidden fixed bottom-4 inset-x-4 z-40 cart-pill-anim">
+        <div onclick="openCartModal()" class="bg-[#141413] hover:bg-[#1F1F1D] px-4 py-3 rounded-xl shadow-xl border border-[#2E2E2B] flex items-center justify-between text-white cursor-pointer active:scale-98 transition-all">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 bg-white/10 rounded-xl flex items-center justify-center text-sm font-bold relative">
+                    <i class="fas fa-shopping-bag text-xs"></i>
+                    <span id="float-cart-count" class="absolute -top-1 -right-1 bg-[#1D4ED8] text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center">1</span>
+                </div>
+                <div>
+                    <p class="text-xs font-bold text-white font-mono">
+                        <span id="float-cart-total-usd">$0.00</span>
+                        <span class="text-[11px] text-slate-400 font-normal ml-1" id="float-cart-total-ves">(Bs 0,00)</span>
+                    </p>
+                </div>
+            </div>
+            <button class="bg-[#1D4ED8] hover:bg-[#1E40AF] text-white px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all">
+                Ver Cesta <i class="fas fa-arrow-right text-[10px]"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL DE CESTA / CARRITO -->
+    <div id="cart-modal" class="fixed inset-0 z-50 invisible">
+        <div class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm opacity-0 transition-opacity duration-200" id="cart-overlay" onclick="closeCartModal()"></div>
+        <div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl border-t border-[#DFDDD4] shadow-2xl max-h-[85vh] h-[85vh] transform translate-y-full transition-transform duration-200 flex flex-col" id="cart-content">
+            
+            <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mt-3 mb-2"></div>
+            
+            <div class="px-5 pb-3 flex justify-between items-center border-b border-slate-100">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Tu Cesta</h2>
+                    <p class="text-[11px] text-slate-400">Revisa los artículos antes de pagar</p>
+                </div>
+                <button onclick="closeCartModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center text-xs">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto px-5 py-3 space-y-2.5" id="cart-items">
+                <!-- Inyectado por JS -->
+            </div>
+
+            <div class="p-5 bg-[#F7F6F2] border-t border-[#E2DFD7] shrink-0">
+                <div class="flex justify-between items-baseline mb-3">
+                    <span class="text-xs font-semibold text-slate-500">Total:</span>
+                    <div class="text-right">
+                        <span class="text-xl font-extrabold text-slate-900 font-mono" id="cart-total-usd-display">$0.00</span>
+                        <p class="text-xs font-semibold text-[#1D4ED8] font-mono" id="cart-total">Bs 0,00</p>
+                    </div>
+                </div>
+                
+                <button onclick="openPaymentModal()" class="w-full bg-[#141413] hover:bg-[#262623] text-[#F7F6F2] font-bold py-3.5 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 active:scale-98 transition-all">
+                    Continuar al Pago <i class="fas fa-arrow-right text-xs"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE CHECKOUT, ENTREGA & PAGO -->
+    <div id="payment-modal" class="fixed inset-0 z-[60] invisible">
+        <div class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm opacity-0 transition-opacity duration-200" id="payment-overlay" onclick="closePaymentModal()"></div>
+        <div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl border-t border-[#DFDDD4] shadow-2xl max-h-[92vh] h-[92vh] transform translate-y-full transition-transform duration-200 flex flex-col" id="payment-content">
+            
+            <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mt-3 mb-2"></div>
+            
+            <div class="px-5 pb-3 flex justify-between items-center border-b border-slate-100">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">Finalizar Pedido</h2>
+                    <p class="text-[11px] text-slate-400">Entrega y forma de pago</p>
+                </div>
+                <button onclick="closePaymentModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center text-xs">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                
+                <!-- 1. TIPO DE ENTREGA -->
+                <div>
+                    <label class="block text-[10px] font-black text-slate-400 uppercase tracking-wider mb-2">1. Modalidad de Entrega</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" class="delivery-type-btn active p-2.5 rounded-xl border border-slate-900 bg-slate-900 text-white flex flex-col items-center gap-1 text-center transition-all" data-type="pickup">
+                            <i class="fas fa-store text-sm text-amber-400"></i>
+                            <span class="text-[10px] font-bold">Retiro en Tienda</span>
+                        </button>
+                        <button type="button" class="delivery-type-btn p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 flex flex-col items-center gap-1 text-center transition-all" data-type="delivery">
+                            <i class="fas fa-motorcycle text-sm text-blue-500"></i>
+                            <span class="text-[10px] font-bold">Delivery</span>
+                        </button>
+                        <button type="button" class="delivery-type-btn p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 flex flex-col items-center gap-1 text-center transition-all" data-type="dinein">
+                            <i class="fas fa-utensils text-sm text-emerald-500"></i>
+                            <span class="text-[10px] font-bold">Comer en Local</span>
+                        </button>
+                    </div>
+
+                    <!-- Campos dinámicos según entrega -->
+                    <div id="delivery-address-box" class="hidden mt-2.5 bg-blue-50/60 border border-blue-100 rounded-xl p-3 space-y-2">
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Dirección de Entrega Exacta *</label>
+                            <input type="text" id="order-delivery-address" placeholder="Ej: Av. Principal, Edif. Apto 4B" 
+                                class="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs font-medium text-slate-900 outline-none focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Punto de Referencia</label>
+                            <input type="text" id="order-delivery-ref" placeholder="Ej: Frente al centro comercial" 
+                                class="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs font-medium text-slate-900 outline-none focus:border-blue-500">
+                        </div>
+                    </div>
+
+                    <div id="dinein-table-box" class="hidden mt-2.5 bg-emerald-50/60 border border-emerald-100 rounded-xl p-3">
+                        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Número de Mesa / Ubicación *</label>
+                        <input type="text" id="order-table-num" placeholder="Ej: Mesa 5 o Terraza" 
+                            class="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs font-bold text-slate-900 outline-none focus:border-emerald-500">
+                    </div>
+                </div>
+
+                <!-- 2. MÉTODO DE PAGO -->
+                <div>
+                    <label class="block text-[10px] font-black text-slate-400 uppercase tracking-wider mb-2">2. Forma de Pago</label>
+                    <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                        <button type="button" class="pay-method-btn active py-2 px-1 rounded-lg bg-white shadow-sm text-slate-900 text-[10px] font-bold text-center transition-all" data-method="pago_movil">
+                            Pago Móvil
+                        </button>
+                        <button type="button" class="pay-method-btn py-2 px-1 rounded-lg text-slate-500 hover:text-slate-900 text-[10px] font-bold text-center transition-all" data-method="efectivo_usd">
+                            Efectivo $
+                        </button>
+                        <button type="button" class="pay-method-btn py-2 px-1 rounded-lg text-slate-500 hover:text-slate-900 text-[10px] font-bold text-center transition-all" data-method="zelle">
+                            Zelle
+                        </button>
+                        <button type="button" class="pay-method-btn py-2 px-1 rounded-lg text-slate-500 hover:text-slate-900 text-[10px] font-bold text-center transition-all" data-method="transferencia">
+                            Transf.
+                        </button>
+                        <button type="button" class="pay-method-btn py-2 px-1 rounded-lg text-slate-500 hover:text-slate-900 text-[10px] font-bold text-center transition-all" data-method="punto">
+                            Punto / Bs
+                        </button>
+                    </div>
+                </div>
+
+                <!-- PAGO MÓVIL DETALLES -->
+                <div id="pago-movil-details" class="space-y-3">
+                    <div class="bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-xl p-4 text-[#141413] space-y-2 text-xs">
+                        <div class="flex justify-between items-center border-b border-blue-100/60 pb-1.5">
+                            <span class="text-slate-500 text-[11px]">Banco:</span>
+                            <span class="font-bold text-slate-900" id="pm-bank-name">—</span>
+                        </div>
+                        <div class="flex justify-between items-center border-b border-blue-100/60 pb-1.5">
+                            <span class="text-slate-500 text-[11px]">Teléfono:</span>
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-bold font-mono text-[#1D4ED8]" id="pm-phone-display">—</span>
+                                <button onclick="copyToClipboard(document.getElementById('pm-phone-display').textContent)" class="text-[10px] bg-white border border-blue-200 px-2 py-0.5 rounded text-blue-600 hover:bg-blue-100"><i class="fas fa-copy"></i></button>
+                            </div>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-500 text-[11px]">Cédula / RIF:</span>
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-bold font-mono text-[#1D4ED8]" id="pm-ci-display">—</span>
+                                <button onclick="copyToClipboard(document.getElementById('pm-ci-display').textContent)" class="text-[10px] bg-white border border-blue-200 px-2 py-0.5 rounded text-blue-600 hover:bg-blue-100"><i class="fas fa-copy"></i></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Últimos 4 dígitos de Referencia *</label>
+                        <input type="text" id="origin-ref" placeholder="Ej: 4829" maxlength="6" 
+                            class="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900 outline-none">
+                    </div>
+                </div>
+
+                <!-- EFECTIVO USD (Con Calculadora de Vuelto) -->
+                <div id="efectivo-usd-details" class="hidden space-y-3">
+                    <div class="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 space-y-2 text-xs">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-slate-800 text-xs">Monto Total a Cancelar:</span>
+                            <span class="font-black text-slate-900 font-mono text-sm" id="cash-total-display">$0.00</span>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-slate-700 mb-1">¿Con qué billete vas a pagar? (Para llevarte el vuelto exacto)</label>
+                            <div class="flex items-center gap-2">
+                                <span class="text-slate-500 font-bold">$</span>
+                                <input type="number" id="cash-given-amount" placeholder="Ej: 10, 20, 50" step="1" min="0"
+                                    oninput="calculateCashChange()"
+                                    class="flex-1 bg-white border border-slate-300 rounded-xl p-2 text-xs font-bold font-mono text-slate-900 outline-none focus:border-amber-500">
+                            </div>
+                        </div>
+                        <div id="cash-change-result" class="hidden pt-2 border-t border-amber-200 text-xs font-bold text-emerald-800">
+                            <span>Tu Vuelto: </span>
+                            <span class="font-mono text-sm font-black" id="cash-change-amount">$0.00</span>
+                            <span class="font-mono text-[11px] font-medium text-slate-600 ml-1" id="cash-change-ves"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ZELLE DETALLES -->
+                <div id="zelle-details" class="hidden space-y-3">
+                    <div class="bg-[#F7F6F2] border border-[#DFDDD4] rounded-xl p-4 text-[#141413] space-y-2 text-xs">
+                        <div class="flex justify-between items-center border-b border-[#E2DFD7] pb-1.5">
+                            <span class="text-slate-500 text-[11px]">Correo / Tel:</span>
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-bold font-mono text-[#1D4ED8]" id="zelle-email-display">—</span>
+                                <button onclick="copyToClipboard(document.getElementById('zelle-email-display').textContent)" class="text-[10px] bg-white border border-[#D8D5CC] px-2 py-0.5 rounded text-[#141413]"><i class="fas fa-copy"></i></button>
+                            </div>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-500 text-[11px]">Titular:</span>
+                            <span class="font-bold text-slate-900" id="zelle-name-display">—</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nombre o Confirmación Zelle</label>
+                        <input type="text" id="zelle-ref" placeholder="Ej: Pago de María Pérez" 
+                            class="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#1D4ED8] rounded-lg p-2.5 text-xs font-bold text-slate-900 outline-none">
+                    </div>
+                </div>
+
+                <!-- TRANSFERENCIA DETALLES -->
+                <div id="transferencia-details" class="hidden space-y-3">
+                    <div class="bg-emerald-50/70 border border-emerald-100 rounded-2xl p-4 text-slate-800 space-y-2 text-xs">
+                        <span class="text-slate-500 text-[11px] block">Número de Cuenta:</span>
+                        <div class="flex items-center justify-between bg-white p-2 rounded-xl border border-emerald-200">
+                            <span class="font-bold font-mono text-emerald-800 text-[11px] break-all" id="bank-account-display">—</span>
+                            <button onclick="copyToClipboard(document.getElementById('bank-account-display').textContent)" class="ml-2 text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-1 rounded-lg shrink-0"><i class="fas fa-copy"></i> Copiar</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Número de Referencia</label>
+                        <input type="text" id="transfer-ref" placeholder="Ej: 123456" 
+                            class="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:border-emerald-500 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900 outline-none">
+                    </div>
+                </div>
+
+                <!-- EN CAJA / PUNTO DETALLES -->
+                <div id="other-methods-details" class="hidden text-center py-4 bg-slate-50 rounded-2xl border border-slate-100 p-4">
+                    <i class="fas fa-credit-card text-2xl text-slate-400 mb-1.5"></i>
+                    <h4 class="font-bold text-slate-800 text-xs mb-1">Punto de Venta / Efectivo Bs</h4>
+                    <p class="text-[11px] text-slate-500">Cancela en tarjeta de débito o efectivo en bolívares al retirar tu orden o al recibir.</p>
+                </div>
+
+                <!-- 3. DATOS DEL CLIENTE -->
+                <div class="bg-[#F7F6F2] border border-[#E2DFD7] rounded-xl p-3.5 space-y-2.5">
+                    <label class="block text-[10px] font-black text-slate-400 uppercase tracking-wider">3. Tus Datos</label>
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Nombre Completo *</label>
+                        <input type="text" id="origin-name" placeholder="Ej: Carlos Pérez" 
+                            class="w-full bg-white border border-slate-200 focus:border-slate-800 rounded-xl p-2.5 text-xs font-bold text-slate-900 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Teléfono / WhatsApp *</label>
+                        <input type="tel" id="origin-phone-global" placeholder="0414-XXXXXXX" 
+                            class="w-full bg-white border border-slate-200 focus:border-slate-800 rounded-xl p-2.5 text-xs font-medium text-slate-900 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">Nota o Instrucción Especial</label>
+                        <input type="text" id="origin-observations" placeholder="Ej: Bien frío, sin bolsas..." 
+                            class="w-full bg-white border border-slate-200 focus:border-slate-800 rounded-xl p-2.5 text-xs font-medium text-slate-900 outline-none">
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- BOTONES DE CONFIRMACIÓN -->
+            <div class="p-4 bg-white border-t border-slate-100 flex flex-col gap-2 shrink-0">
+                <button onclick="submitOrder()" class="w-full bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 active:scale-98 transition-all">
+                    <i class="fas fa-check-circle text-xs text-white"></i> Confirmar y Enviar Pedido
+                </button>
+                <button onclick="sendOrderViaWhatsApp()" class="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all">
+                    <i class="fab fa-whatsapp text-sm text-emerald-600"></i> Enviar por WhatsApp
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE SELECCIÓN DE SABORES / VARIANTES -->
+    <div id="flavor-modal" class="fixed inset-0 z-[70] invisible">
+        <div class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm opacity-0 transition-opacity duration-200" id="flavor-overlay" onclick="closeFlavorModal()"></div>
+        <div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl border-t border-[#DFDDD4] shadow-2xl p-5 transform translate-y-full transition-transform duration-200" id="flavor-content">
+            <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-3"></div>
+            <div class="flex justify-between items-center mb-3">
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900" id="flavor-product-name">Elige una opción</h3>
+                    <p class="text-[11px] text-slate-400">Selecciona el sabor o variante deseada</p>
+                </div>
+                <button onclick="closeFlavorModal()" class="w-7 h-7 rounded-full bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center text-xs">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div id="flavor-options-list" class="space-y-2 max-h-60 overflow-y-auto mb-3">
+                <!-- Inyectado por JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE ESCANER QR -->
+    <div id="qr-modal" class="fixed inset-0 z-[100] invisible">
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm opacity-0 transition-opacity duration-200" id="qr-overlay" onclick="stopScanner()"></div>
+        <div class="absolute inset-x-6 top-1/2 -translate-y-1/2 bg-white rounded-2xl border border-[#DFDDD4] shadow-2xl p-5 transform scale-95 opacity-0 transition-all duration-200 text-center" id="qr-content">
+            <h2 class="text-sm font-bold text-slate-900 mb-1">Vincular con Caja POS</h2>
+            <p class="text-xs text-slate-400 mb-3">Apunta la cámara al código QR de la computadora</p>
+            <div id="reader" class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 aspect-square mb-3"></div>
+            <button onclick="stopScanner()" class="w-full py-2.5 bg-slate-100 text-slate-600 font-bold rounded-xl text-xs">
+                Cancelar
+            </button>
+        </div>
+    </div>
+
+    <script src="/shared/supabase.js"></script>
+    <script>if(!window.supabase){document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"><\/script>')}</script>
+    <script src="/shared/CajaFreshCoreService.js"></script>
+    <script src="app.js?v=62.0"></script>
+    <script src="ecosistema-mobile.js"></script>
+</body>
+</html>

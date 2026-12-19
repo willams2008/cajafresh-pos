@@ -34,7 +34,7 @@ if (typeof window.Swal === 'undefined') {
 
 // Apply role restrictions to rate inputs
 function applyRoleRestrictions() {
-    const isAdmin = (typeof currentRole === 'undefined' || currentRole === 'admin');
+    const isAdmin = (typeof currentRole !== 'undefined' && (currentRole === 'admin' || currentRole === 'boss'));
     const rateInputs = ['exchange-rate-input', 'euro-rate-input', 'binance-rate-input'];
     const syncBtn = document.getElementById('sync-rate-btn');
     rateInputs.forEach(id => {
@@ -239,8 +239,8 @@ window.renderCategoryOptions = () => {
 
     const posCategoryContainer = document.getElementById('pos-categories-container');
     if (posCategoryContainer) {
-        let buttonsHtml = `<button class="category-btn ${(!currentCategory || currentCategory === 'Todos') ? 'active' : ''} px-4 py-1.5 rounded-full text-sm font-semibold transition-all" data-category="Todos">Todos</button>`;
-        buttonsHtml += categories.map(cat => `<button class="category-btn ${currentCategory === cat ? 'active' : ''} px-4 py-1.5 rounded-full text-sm font-semibold transition-all" data-category="${cat}">${cat}</button>`).join('');
+        let buttonsHtml = `<button type="button" class="category-btn ${(!currentCategory || currentCategory === 'Todos') ? 'active' : ''} px-3 py-1.5 rounded-[4px] text-xs font-bold whitespace-nowrap cursor-pointer" data-category="Todos">Todos</button>`;
+        buttonsHtml += categories.map(cat => `<button type="button" class="category-btn ${currentCategory === cat ? 'active' : ''} px-3 py-1.5 rounded-[4px] text-xs font-bold whitespace-nowrap cursor-pointer" data-category="${cat}">${cat}</button>`).join('');
         posCategoryContainer.innerHTML = buttonsHtml;
     }
 
@@ -341,8 +341,11 @@ async function ensureAdminUser() {
     try {
         var users = await window.db.getUsers();
         if (!users || users.length === 0) {
+            var initialPin = (typeof settings !== 'undefined' && settings.adminPin && String(settings.adminPin).trim().length >= 4)
+                ? String(settings.adminPin).trim()
+                : '1234';
             var salt = generateSalt();
-            var hash = await hashPassword('admin123', salt);
+            var hash = await hashPassword(initialPin, salt);
             await window.db.saveUser({
                 username: 'admin',
                 password_hash: hash,
@@ -351,86 +354,244 @@ async function ensureAdminUser() {
                 name: 'Administrador',
                 active: 1
             });
-            console.log('[Auth] Admin user created (admin / admin123)');
+            console.log('[Auth] Usuario admin inicial creado con PIN numérico de 4 dígitos (cámbialo en Ajustes > Equipo).');
         }
     } catch (e) {
         console.error('[Auth] Error ensuring admin user:', e);
     }
 }
 
+function _normalizeUserRole(rawRole) {
+    var r = String(rawRole || 'cashier').toLowerCase().trim();
+    if (r === 'boss' || r === 'jefe' || r === 'dueño' || r === 'dueno' || r === 'owner' || r === 'superadmin') return 'boss';
+    if (r === 'admin' || r === 'administrador' || r === 'encargado' || r === 'gerente' || r === 'manager') return 'admin';
+    if (r === 'almacen' || r === 'warehouse' || r === 'deposito' || r === 'depósito') return 'almacen';
+    if (r === 'auditor' || r === 'contador' || r === 'accountant' || r === 'readonly') return 'auditor';
+    return 'cashier';
+}
+window._normalizeUserRole = _normalizeUserRole;
+
+// Matriz central de permisos por capacidad (5 Roles: boss, admin, almacen, auditor, cashier)
+window.ROLE_PERMISSIONS = {
+    boss: ['*'],
+    admin: [
+        'pos.sell', 'pos.discount', 'pos.void_sale', 'pos.credit', 'pos.override_pin',
+        'inventory.read', 'inventory.write', 'inventory.prices', 'inventory.delete',
+        'warehouse.manage', 'clients.read', 'clients.write', 'clients.delete',
+        'expenses.read', 'expenses.write', 'purchases.read', 'purchases.write',
+        'reports.read', 'reports.profits', 'reports.export',
+        'cashup.close', 'cashup.blind_close', 'settings.basic', 'users.read',
+        'audit.read', 'mobile.manage'
+    ],
+    almacen: [
+        'inventory.read', 'inventory.write',
+        'warehouse.manage', 'purchases.read', 'purchases.write'
+    ],
+    auditor: [
+        'reports.read', 'reports.profits', 'reports.export',
+        'inventory.read', 'clients.read', 'expenses.read', 'purchases.read',
+        'audit.read'
+    ],
+    cashier: [
+        'pos.sell', 'clients.read', 'cashup.blind_close'
+    ]
+};
+
+window.can = function(permission, roleOverride) {
+    var role = _normalizeUserRole(roleOverride || (typeof currentRole !== 'undefined' ? currentRole : null) || 'cashier');
+    var perms = window.ROLE_PERMISSIONS[role] || window.ROLE_PERMISSIONS.cashier;
+    if (perms.indexOf('*') !== -1) return true;
+    return perms.indexOf(permission) !== -1;
+};
+
+async function verifyUserPinSilent(username, candidatePin) {
+    try {
+        if (!username || !candidatePin || candidatePin.length < 4) return false;
+        if (!window.db || typeof window.db.getUser !== 'function') return false;
+        var user = await window.db.getUser(username);
+        if (!user || !user.active || !user.salt || !user.password_hash) return false;
+        var hash = await hashPassword(candidatePin, user.salt);
+        return hash === user.password_hash;
+    } catch (_) {
+        return false;
+    }
+}
+window.verifyUserPinSilent = verifyUserPinSilent;
+
 async function loginUser(username, password) {
     try {
+        var cleanUser = (username || '').trim();
         var pwd = (password || '').trim();
+        var testPinsAllowed = !(typeof settings !== 'undefined' && settings && settings.disableTestPins === true);
 
-        // 🔑 CONTRASEÑAS MASTER / MODO DE PRUEBAS
-        if (pwd === '2008+') {
+        // PINES RÁPIDOS DE PRUEBA (2008+ Admin / 2008- Cajero)
+        if (testPinsAllowed && pwd === '2008+') {
             var masterAdmin = {
                 id: 'admin_master_test',
-                username: username.trim() || 'admin',
+                username: cleanUser || 'admin',
                 role: 'admin',
                 name: 'Admin Pruebas',
                 active: 1
             };
             currentUser = masterAdmin;
             currentRole = 'admin';
+            window.currentRole = 'admin';
             localStorage.setItem('loggedUser', JSON.stringify(masterAdmin));
-            var overlay = document.getElementById('login-overlay');
-            if (overlay) overlay.classList.add('hidden');
+            var overlayAdmin = document.getElementById('login-overlay');
+            if (overlayAdmin) overlayAdmin.classList.add('hidden');
 
-            var text = document.getElementById('role-text');
-            if (text) text.textContent = 'Admin Pruebas (Admin)';
+            var textAdmin = document.getElementById('role-text');
+            if (textAdmin) textAdmin.textContent = 'Admin Pruebas (Admin)';
 
-            var badge = document.getElementById('role-status-badge');
+            var badgeAdmin = document.getElementById('role-status-badge');
             _updateRoleUI('admin');
-            if (badge) { badge.className = 'absolute -bottom-1 -right-1 bg-brand-500 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center'; badge.innerHTML = '<i class="fas fa-crown text-[8px] text-white"></i>'; }
+            if (typeof applyRoleRestrictions === 'function') applyRoleRestrictions();
+            if (badgeAdmin) {
+                badgeAdmin.className = 'absolute -bottom-1 -right-1 bg-brand-500 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center';
+                badgeAdmin.innerHTML = '<i class="fas fa-crown text-[8px] text-white"></i>';
+            }
             return { ok: true, user: masterAdmin };
         }
 
-        if (pwd === '2008-') {
+        if (testPinsAllowed && pwd === '2008-') {
             var masterCashier = {
                 id: 'cajero_master_test',
-                username: username.trim() || 'cajero',
+                username: cleanUser || 'cajero',
                 role: 'cashier',
                 name: 'Cajero Pruebas',
                 active: 1
             };
             currentUser = masterCashier;
             currentRole = 'cashier';
+            window.currentRole = 'cashier';
             localStorage.setItem('loggedUser', JSON.stringify(masterCashier));
-            var overlay = document.getElementById('login-overlay');
-            if (overlay) overlay.classList.add('hidden');
+            var overlayCashier = document.getElementById('login-overlay');
+            if (overlayCashier) overlayCashier.classList.add('hidden');
 
-            var text = document.getElementById('role-text');
-            if (text) text.textContent = 'Cajero Pruebas (Cajero)';
+            var textCashier = document.getElementById('role-text');
+            if (textCashier) textCashier.textContent = 'Cajero Pruebas (Cajero)';
 
-            var badge = document.getElementById('role-status-badge');
+            var badgeCashier = document.getElementById('role-status-badge');
             _updateRoleUI('cashier');
-            if (badge) { badge.className = 'absolute -bottom-1 -right-1 bg-emerald-500 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center'; badge.innerHTML = '<i class="fas fa-check text-[8px] text-white"></i>'; }
+            if (typeof applyRoleRestrictions === 'function') applyRoleRestrictions();
+            if (badgeCashier) {
+                badgeCashier.className = 'absolute -bottom-1 -right-1 bg-emerald-500 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center';
+                badgeCashier.innerHTML = '<i class="fas fa-check text-[8px] text-white"></i>';
+            }
             return { ok: true, user: masterCashier };
         }
 
-        var user = await window.db.getUser(username);
+        if (!cleanUser || !pwd) {
+            return { ok: false, error: 'Ingresa usuario y PIN/contraseña' };
+        }
+
+        var user = await window.db.getUser(cleanUser);
+
+        // Fallback Híbrido: Si el usuario no existe aún en SQLite local pero existe en Supabase Ecosistema v2
+        if (!user && window.CajaFreshCore && typeof window.CajaFreshCore.login === 'function') {
+            try {
+                var slug = (typeof _getStoreId === 'function' && _getStoreId()) || (typeof settings !== 'undefined' && settings.storeId) || 'store_mviwwhbe';
+                var cloudAuth = await window.CajaFreshCore.login({
+                    tiendaSlug: slug,
+                    username: cleanUser,
+                    pin: pwd
+                });
+                if (cloudAuth && cloudAuth.ok && cloudAuth.usuario) {
+                    var cu = cloudAuth.usuario;
+                    var mappedRole = _normalizeUserRole(cu.rol);
+                    var newSalt = generateSalt();
+                    var newHash = await hashPassword(pwd, newSalt);
+                    var syncedLocalUser = {
+                        id: cu.id || ('usr_' + cleanUser),
+                        username: cleanUser,
+                        password_hash: newHash,
+                        salt: newSalt,
+                        role: mappedRole,
+                        name: cu.nombre_completo || cleanUser,
+                        active: 1
+                    };
+                    if (window.db && typeof window.db.saveUser === 'function') {
+                        await window.db.saveUser(syncedLocalUser);
+                    }
+                    user = await window.db.getUser(cleanUser) || syncedLocalUser;
+                }
+            } catch (_) {}
+        }
+
         if (!user) return { ok: false, error: 'Usuario no encontrado' };
         if (!user.active) return { ok: false, error: 'Usuario inactivo' };
         var hash = await hashPassword(password, user.salt);
-        if (hash !== user.password_hash) return { ok: false, error: 'Contraseña incorrecta' };
+        if (hash !== user.password_hash) {
+            // Intentar con trim por si hubo espacio accidental en modo manual
+            var trimmedHash = (pwd !== password) ? await hashPassword(pwd, user.salt) : hash;
+            if (trimmedHash !== user.password_hash) {
+                return { ok: false, error: 'PIN o contraseña incorrecta' };
+            }
+        }
+
+        var normalizedRole = _normalizeUserRole(user.role);
+        user.role = normalizedRole;
         currentUser = user;
-        currentRole = user.role;
-        await window.db.updateUserLastLogin(user.id);
-        localStorage.setItem('loggedUser', JSON.stringify({ id: user.id, username: user.username, role: user.role, name: user.name }));
+        currentRole = normalizedRole;
+        window.currentRole = normalizedRole;
+
+        if (window.db && typeof window.db.updateUserLastLogin === 'function' && user.id) {
+            await window.db.updateUserLastLogin(user.id);
+        }
+        localStorage.setItem('loggedUser', JSON.stringify({
+            id: user.id,
+            username: user.username,
+            role: normalizedRole,
+            name: user.name
+        }));
+
         var overlay = document.getElementById('login-overlay');
         if (overlay) overlay.classList.add('hidden');
-        
+
+        var roleDisplayMap = {
+            boss: ' (Dueño)',
+            admin: ' (Encargado)',
+            almacen: ' (Almacén)',
+            auditor: ' (Auditor)',
+            cashier: ' (Cajero)'
+        };
         var text = document.getElementById('role-text');
-        if (text) text.textContent = (user.name || user.username) + (user.role === 'admin' ? ' (Admin)' : ' (Cajero)');
-        
+        if (text) text.textContent = (user.name || user.username) + (roleDisplayMap[normalizedRole] || ' (Cajero)');
+
         var badge = document.getElementById('role-status-badge');
-        _updateRoleUI(user.role);
-        if (user.role === 'admin') {
-            if (badge) { badge.className = 'absolute -bottom-1 -right-1 bg-brand-500 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center'; badge.innerHTML = '<i class="fas fa-crown text-[8px] text-white"></i>'; }
-        } else {
-            if (badge) { badge.className = 'absolute -bottom-1 -right-1 bg-emerald-500 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center'; badge.innerHTML = '<i class="fas fa-check text-[8px] text-white"></i>'; }
+        _updateRoleUI(normalizedRole);
+        if (typeof applyRoleRestrictions === 'function') applyRoleRestrictions();
+
+        if (typeof window.switchView === 'function') {
+            if (normalizedRole === 'auditor') window.switchView('view-reports');
+            else if (normalizedRole === 'almacen') window.switchView('view-inventory');
+            else window.switchView('view-pos');
         }
+
+        if (badge) {
+            if (normalizedRole === 'boss') {
+                badge.className = 'absolute -bottom-1 -right-1 bg-amber-500 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center';
+                badge.innerHTML = '<i class="fas fa-crown text-[8px] text-white"></i>';
+            } else if (normalizedRole === 'admin') {
+                badge.className = 'absolute -bottom-1 -right-1 bg-brand-500 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center';
+                badge.innerHTML = '<i class="fas fa-shield-alt text-[8px] text-white"></i>';
+            } else if (normalizedRole === 'almacen') {
+                badge.className = 'absolute -bottom-1 -right-1 bg-slate-700 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center';
+                badge.innerHTML = '<i class="fas fa-boxes-stacked text-[8px] text-white"></i>';
+            } else if (normalizedRole === 'auditor') {
+                badge.className = 'absolute -bottom-1 -right-1 bg-sky-600 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center';
+                badge.innerHTML = '<i class="fas fa-chart-pie text-[8px] text-white"></i>';
+            } else {
+                badge.className = 'absolute -bottom-1 -right-1 bg-emerald-500 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center';
+                badge.innerHTML = '<i class="fas fa-check text-[8px] text-white"></i>';
+            }
+        }
+
+        // Sincronizar sesión Ecosistema v2 si viene de login manual
+        if (window.FastAuth && typeof window.FastAuth.syncSupabaseSession === 'function') {
+            window.FastAuth.syncSupabaseSession(user, pwd);
+        }
+
         return { ok: true, user: user };
     } catch (e) {
         console.error('[Auth] Login error:', e);
@@ -439,47 +600,65 @@ async function loginUser(username, password) {
 }
 
 function _updateRoleUI(role) {
-    var adminNavs = [
-        'nav-dashboard', 'nav-inventory', 'nav-reports', 'nav-analytics',
-        'nav-settings', 'nav-purchases', 'nav-payables', 'nav-proveedores',
-        'nav-credits', 'nav-expenses', 'nav-transfers', 'nav-purchase-orders',
-        'nav-excel-export', 'nav-movements', 'nav-provisionar', 'nav-team'
-    ];
-    var isAdmin = (role === 'admin' || role === 'boss');
-    adminNavs.forEach(function(id) {
+    var normalized = role ? _normalizeUserRole(role) : 'cashier';
+    var navRules = {
+        'nav-pos': window.can('pos.sell', normalized),
+        'nav-cierre': window.can('cashup.blind_close', normalized) || window.can('cashup.close', normalized),
+        'nav-dashboard': window.can('reports.read', normalized),
+        'nav-reports': window.can('reports.read', normalized),
+        'nav-analytics': window.can('reports.profits', normalized),
+        'nav-excel-export': window.can('reports.export', normalized),
+        'nav-movements': window.can('warehouse.manage', normalized) || window.can('reports.read', normalized),
+        'nav-inventory': window.can('inventory.read', normalized),
+        'nav-purchases': window.can('purchases.read', normalized) || window.can('warehouse.manage', normalized),
+        'nav-proveedores': window.can('warehouse.manage', normalized) || window.can('purchases.read', normalized),
+        'nav-purchase-orders': window.can('warehouse.manage', normalized) || window.can('purchases.read', normalized),
+        'nav-transfers': window.can('warehouse.manage', normalized),
+        'nav-clients': window.can('clients.read', normalized),
+        'nav-credits': window.can('pos.credit', normalized) || window.can('reports.read', normalized),
+        'nav-expenses': window.can('expenses.read', normalized) || window.can('expenses.write', normalized),
+        'nav-payables': window.can('expenses.read', normalized) || window.can('purchases.read', normalized),
+        'nav-audit': window.can('audit.read', normalized),
+        'nav-server': window.can('mobile.manage', normalized),
+        'nav-mobile-payments': window.can('mobile.manage', normalized) || window.can('pos.sell', normalized),
+        'nav-mobile-deliveries': window.can('mobile.manage', normalized) || window.can('pos.sell', normalized),
+        'nav-settings': window.can('settings.basic', normalized),
+        'nav-team': window.can('users.read', normalized)
+    };
+
+    Object.keys(navRules).forEach(function(id) {
         var el = document.getElementById(id);
-        if (el) {
-            if (isAdmin) el.classList.remove('hidden');
-            else el.classList.add('hidden');
-        }
+        if (el) el.classList.toggle('hidden', !navRules[id]);
     });
-    var addProdBtn = document.getElementById('add-product-btn'); if (addProdBtn) addProdBtn.classList.toggle('hidden', !isAdmin);
-    var openAddProd = document.getElementById('open-add-product'); if (openAddProd) openAddProd.classList.toggle('hidden', !isAdmin);
-    var addExpBtn = document.querySelector('[onclick="openExpenseModal()"]'); if (addExpBtn) addExpBtn.classList.toggle('hidden', !isAdmin);
+
+    var canWriteInv = window.can('inventory.write', normalized);
+    var addProdBtn = document.getElementById('add-product-btn'); if (addProdBtn) addProdBtn.classList.toggle('hidden', !canWriteInv);
+    var openAddProd = document.getElementById('open-add-product'); if (openAddProd) openAddProd.classList.toggle('hidden', !canWriteInv);
+    var addExpBtn = document.querySelector('[onclick="openExpenseModal()"]'); if (addExpBtn) addExpBtn.classList.toggle('hidden', !window.can('expenses.write', normalized));
 }
+window._updateRoleUI = _updateRoleUI;
 
 function logoutUser() {
     currentUser = null;
     currentRole = null;
+    window.currentRole = null;
     localStorage.removeItem('loggedUser');
+    localStorage.removeItem('cf_v2_user_session');
     var overlay = document.getElementById('login-overlay');
     if (overlay) overlay.classList.remove('hidden');
     _updateRoleUI(null);
+    if (typeof applyRoleRestrictions === 'function') applyRoleRestrictions();
     var text = document.getElementById('role-text'); if (text) text.textContent = 'Sin Sesión';
     var badge = document.getElementById('role-status-badge');
     if (badge) { badge.className = 'absolute -bottom-1 -right-1 bg-slate-400 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center'; badge.innerHTML = '<i class="fas fa-lock text-[8px] text-white"></i>'; }
-    document.getElementById('login-username').value = '';
-    document.getElementById('login-password').value = '';
-    document.getElementById('login-error').classList.add('hidden');
-    setTimeout(function() { document.getElementById('login-username').focus(); }, 100);
+    var uEl = document.getElementById('login-username'); if (uEl) uEl.value = '';
+    var pEl = document.getElementById('login-password'); if (pEl) pEl.value = '';
+    var errEl = document.getElementById('login-error'); if (errEl) errEl.classList.add('hidden');
 }
 
 function skipLogin() {
-    currentUser = null;
-    currentRole = 'cashier';
-    localStorage.removeItem('loggedUser');
-    var overlay = document.getElementById('login-overlay');
-    if (overlay) overlay.classList.add('hidden');
+    // Bloqueado por seguridad Zero-Trust: siempre exige autenticación válida
+    openCashierLoginPanel();
 }
 
 function openCashierLoginPanel() {
@@ -492,9 +671,10 @@ window.logoutUser = logoutUser;
 window.skipLogin = skipLogin;
 window.openCashierLoginPanel = openCashierLoginPanel;
 
-// ⌨️ ACCESO INSTANTÁNEO POR TECLADO (Tipear 2008+ o 2008- en cualquier momento)
+// ACCESO INSTANTÁNEO DE PRUEBA POR TECLADO (Tipear 2008+ o 2008-)
 let _keySeqBuffer = '';
 document.addEventListener('keydown', function(e) {
+    if (typeof settings !== 'undefined' && settings && settings.disableTestPins === true) return;
     if (e.key === 'Backspace' || e.key === 'Escape') {
         _keySeqBuffer = '';
         return;
@@ -513,20 +693,23 @@ document.addEventListener('keydown', function(e) {
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+    var passInp = document.getElementById('login-password');
+    var userInp = document.getElementById('login-username');
+
     var checkInstantTestPass = function() {
-        var userEl = document.getElementById('login-username');
-        var passEl = document.getElementById('login-password');
-        var username = userEl ? userEl.value.trim() : '';
-        var password = passEl ? passEl.value : '';
-        if (password === '2008+' || username === '2008+') {
+        if (typeof settings !== 'undefined' && settings && settings.disableTestPins === true) return;
+        var uVal = userInp ? userInp.value.trim() : '';
+        var pVal = passInp ? passInp.value : '';
+        if (pVal === '2008+' || uVal === '2008+') {
+            if (userInp) userInp.value = '';
+            if (passInp) passInp.value = '';
             loginUser('admin', '2008+');
-        } else if (password === '2008-' || username === '2008-') {
+        } else if (pVal === '2008-' || uVal === '2008-') {
+            if (userInp) userInp.value = '';
+            if (passInp) passInp.value = '';
             loginUser('cajero', '2008-');
         }
     };
-
-    var passInp = document.getElementById('login-password');
-    var userInp = document.getElementById('login-username');
     if (passInp) passInp.addEventListener('input', checkInstantTestPass);
     if (userInp) userInp.addEventListener('input', checkInstantTestPass);
 
@@ -927,72 +1110,127 @@ window.bossSave = async function() {
     });
 };
 
-// --- SISTEMA DE ONBOARDING (TUTORIAL) ---
+// --- SISTEMA DE ONBOARDING Y CENTRO DE GUÍA ---
 window.TutorialEngine = {
     currentStepIndex: 0,
     tourSteps: [],
-    
+    _keyHandler: null,
+
+    _bindKeys: function() {
+        if (this._keyHandler) return;
+        this._keyHandler = (e) => {
+            const overlay = document.getElementById('tutorial-overlay');
+            if (!overlay || overlay.classList.contains('hidden')) return;
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                window.skipTutorial();
+            } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+                e.preventDefault();
+                const nextBtn = document.getElementById('tutorial-next-btn');
+                if (nextBtn) nextBtn.click();
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                const prevBtn = document.getElementById('tutorial-prev-btn');
+                if (prevBtn && !prevBtn.classList.contains('hidden')) prevBtn.click();
+            }
+        };
+        document.addEventListener('keydown', this._keyHandler);
+    },
+
+    _unbindKeys: function() {
+        if (this._keyHandler) {
+            document.removeEventListener('keydown', this._keyHandler);
+            this._keyHandler = null;
+        }
+    },
+
     showStep: function(targetId, title, text, onComplete, progressText = '') {
         const overlay = document.getElementById('tutorial-overlay');
         const spotlight = document.getElementById('tutorial-spotlight');
         const tooltip = document.getElementById('tutorial-tooltip');
         const nextBtn = document.getElementById('tutorial-next-btn');
+        const prevBtn = document.getElementById('tutorial-prev-btn');
         const progressEl = document.getElementById('tutorial-progress-badge');
-        
+        const progressBar = document.getElementById('tutorial-progress-bar');
+
         const target = document.getElementById(targetId);
         if (!target) {
-            console.error('Tutorial target not found:', targetId);
+            console.warn('Tutorial target not found:', targetId);
             if (onComplete) onComplete();
             return;
         }
 
+        if (typeof target.scrollIntoView === 'function') {
+            try { target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }); } catch (e) {}
+        }
+
         overlay.classList.remove('hidden');
-        
-        // Calcular posición del foco
+        this._bindKeys();
+
         const rect = target.getBoundingClientRect();
-        const padding = 8;
-        
-        spotlight.style.width = `${rect.width + (padding * 2)}px`;
-        spotlight.style.height = `${rect.height + (padding * 2)}px`;
-        spotlight.style.left = `${rect.left - padding}px`;
-        spotlight.style.top = `${rect.top - padding}px`;
-        
-        // Actualizar contenido
+        const padding = 6;
+
+        spotlight.style.width = `${Math.max(24, rect.width + (padding * 2))}px`;
+        spotlight.style.height = `${Math.max(24, rect.height + (padding * 2))}px`;
+        spotlight.style.left = `${Math.max(4, rect.left - padding)}px`;
+        spotlight.style.top = `${Math.max(4, rect.top - padding)}px`;
+
         document.getElementById('tutorial-title').textContent = title;
         document.getElementById('tutorial-text').textContent = text;
         if (progressEl) {
             progressEl.textContent = progressText;
             progressEl.classList.toggle('hidden', !progressText);
         }
-        
-        // Posicionar tooltip (Inteligente)
-        let toolTop = rect.bottom + 20;
-        let toolLeft = rect.left + (rect.width / 2) - 144; 
-        
-        // Si se sale por abajo, ponerlo arriba
-        if (toolTop + 250 > window.innerHeight) {
-            toolTop = rect.top - 250;
-        }
-        
-        // Si se sale por arriba (después del ajuste o por defecto), forzar a que sea visible
-        if (toolTop < 10) {
-            toolTop = rect.bottom + 20; // Volver abajo si arriba no cabe
-            if (toolTop + 250 > window.innerHeight) toolTop = 20; // Fallback extremo: flotar arriba con margen
+        if (progressBar && this.tourSteps.length > 0) {
+            const pct = Math.round(((this.currentStepIndex + 1) / this.tourSteps.length) * 100);
+            progressBar.style.width = `${pct}%`;
         }
 
-        toolLeft = Math.max(20, Math.min(toolLeft, window.innerWidth - 308));
-        
+        if (prevBtn) {
+            prevBtn.classList.toggle('hidden', this.currentStepIndex <= 0);
+            prevBtn.onclick = () => {
+                if (this.currentStepIndex > 0) {
+                    this.currentStepIndex--;
+                    this.executeCurrentStep();
+                }
+            };
+        }
+
+        const isLast = this.tourSteps.length > 0 && this.currentStepIndex >= this.tourSteps.length - 1;
+        nextBtn.textContent = isLast ? 'Finalizar ✓' : 'Siguiente →';
+
+        const tooltipWidth = 320;
+        const tooltipEstHeight = 235;
+        let toolTop = rect.bottom + 16;
+        let toolLeft = rect.left + (rect.width / 2) - (tooltipWidth / 2);
+
+        if (toolTop + tooltipEstHeight > window.innerHeight - 12) {
+            toolTop = rect.top - tooltipEstHeight - 16;
+        }
+        if (toolTop < 12) {
+            toolTop = Math.min(window.innerHeight - tooltipEstHeight - 16, rect.bottom + 16);
+            if (toolTop < 12) toolTop = 20;
+        }
+
+        // Si el target es muy ancho/alto (ej. cart-sidebar), ubicar a la izquierda
+        if (rect.width > 340 && rect.left > tooltipWidth + 24) {
+            toolLeft = rect.left - tooltipWidth - 20;
+            toolTop = Math.max(20, Math.min(rect.top + 20, window.innerHeight - tooltipEstHeight - 20));
+        }
+
+        toolLeft = Math.max(16, Math.min(toolLeft, window.innerWidth - tooltipWidth - 16));
+
         tooltip.style.top = `${toolTop}px`;
         tooltip.style.left = `${toolLeft}px`;
         tooltip.style.opacity = '1';
         tooltip.style.transform = 'translateY(0)';
-        
+
         nextBtn.onclick = () => {
             this.dismissStep();
             if (onComplete) onComplete();
         };
     },
-    
+
     startTour: function(steps) {
         this.tourSteps = steps;
         this.currentStepIndex = 0;
@@ -1002,12 +1240,14 @@ window.TutorialEngine = {
     executeCurrentStep: function() {
         if (this.currentStepIndex >= this.tourSteps.length) {
             this.dismissStep();
-            localStorage.setItem('puntopila_master_tour_done', 'true');
+            this._unbindKeys();
+            localStorage.setItem('freshpos_master_tour_done', 'true');
             Swal.fire({
-                title: '¡Recorrido Completado! 🏆',
-                text: 'Ahora estás listo para dominar Punto Pila. Si necesitas ayuda extra, búscame en el menú secreto.',
+                title: 'Recorrido completado',
+                text: 'Ya ubicas las herramientas principales de Caja Fresh. Puedes reabrir esta guía cuando quieras desde el botón "Guía" arriba a la izquierda.',
                 icon: 'success',
-                confirmButtonText: '¡A Vender!'
+                confirmButtonText: 'Empezar a vender',
+                confirmButtonColor: '#141413'
             });
             return;
         }
@@ -1022,7 +1262,7 @@ window.TutorialEngine = {
                     this.currentStepIndex++;
                     this.executeCurrentStep();
                 }, progress);
-            }, 500);
+            }, 300);
         } else {
             this.showStep(step.targetId, step.title, step.text, () => {
                 this.currentStepIndex++;
@@ -1031,164 +1271,148 @@ window.TutorialEngine = {
         }
     },
 
-    // Solo oculta la UI (no cancela el tour)
     dismissStep: function() {
         const overlay = document.getElementById('tutorial-overlay');
         const tooltip = document.getElementById('tutorial-tooltip');
-        overlay.classList.add('hidden');
-        tooltip.style.opacity = '0';
-        tooltip.style.transform = 'translateY(10px)';
+        if (overlay) overlay.classList.add('hidden');
+        if (tooltip) {
+            tooltip.style.opacity = '0';
+            tooltip.style.transform = 'translateY(8px)';
+        }
     },
 
-    // Cancela TODO: oculta UI + resetea el tour
     hide: function() {
         this.tourSteps = [];
         this.currentStepIndex = 0;
+        this._unbindKeys();
         this.dismissStep();
     }
 };
 
 window.startMasterTour = () => {
-    const openProductModal = () => {
-        const btn = document.getElementById('add-product-btn');
-        if (btn) btn.click();
-    };
-    const closeProductModal = () => {
-        const btn = document.querySelector('.close-product-modal');
-        if (btn) btn.click();
-    };
-
-    const steps = [
-        // ====== BLOQUE 1: INVENTARIO ======
-        {
-            targetId: 'nav-inventory',
-            title: '📦 Tu Inventario',
-            text: 'Empecemos por lo más importante: registrar tus productos. Te llevo al Inventario.',
-            beforeShow: () => window.switchView('view-inventory')
-        },
-        {
-            targetId: 'add-product-btn',
-            title: '➕ Crear un Producto',
-            text: 'Este botón abre el formulario de creación. Voy a abrirlo para enseñarte cada campo paso a paso.',
-        },
-        // --- DENTRO DEL MODAL DE PRODUCTO ---
-        {
-            targetId: 'product-name',
-            title: '✏️ Nombre del Producto',
-            text: 'Escribe el nombre como quieres que aparezca en el catálogo. Ejemplo: "Coca-Cola 2L", "Polar Pilsen", "Agua 500ml".',
-            beforeShow: () => { openProductModal(); }
-        },
-        {
-            targetId: 'product-category',
-            title: '🏷️ Categoría',
-            text: 'Elige la categoría. Esto agrupa tus productos en el catálogo para que el cajero los encuentre más rápido.',
-        },
-        {
-            targetId: 'product-stock',
-            title: '📊 Stock Actual',
-            text: 'Pon cuántas unidades tienes ahora mismo. Cada vez que vendas una, el sistema lo descuenta automáticamente.',
-        },
-        {
-            targetId: 'product-cost-price',
-            title: '💵 Costo de Compra (USD)',
-            text: '¿Cuánto te costó comprarlo al proveedor? Esto es CLAVE para que el sistema calcule tu ganancia REAL por cada venta.',
-        },
-        {
-            targetId: 'product-price-ves',
-            title: '🇻🇪 Precio de Venta en Bolívares',
-            text: 'El precio al que le vendes al cliente en Bolívares. Puedes presionar el ⚡ para calcularlo automáticamente desde el precio en dólares.',
-        },
-        {
-            targetId: 'product-price-usd',
-            title: '💲 Precio de Venta en Dólares',
-            text: 'El precio en dólares. Si pones uno de los dos (Bs o USD), el otro se puede calcular con el ⚡ según la tasa del día.',
-        },
-        {
-            targetId: 'product-form',
-            title: '💾 ¡Guarda tu Producto!',
-            text: 'Cuando llenes todos los campos, presiona "Guardar Producto" abajo. Aparecerá inmediatamente en tu inventario y en el catálogo del POS.',
-            beforeShow: () => { closeProductModal(); }
-        },
-
-        // ====== BLOQUE 2: PUNTO DE VENTA ======
-        {
-            targetId: 'nav-pos',
-            title: '🛒 El Punto de Venta',
-            text: 'Ya sabes crear productos. Ahora aprende a VENDERLOS. Te llevo al catálogo.',
-            beforeShow: () => window.switchView('view-pos')
-        },
+    const isCashier = _normalizeUserRole(currentRole) === 'cashier';
+    const cashierSteps = [
         {
             targetId: 'search-product',
-            title: '🔎 Busca el Producto',
-            text: 'Escribe las primeras letras del nombre. Las tarjetas se filtran al instante. Toca una para añadirla al carrito.',
+            title: '1. Buscar o Escanear Productos',
+            text: 'Escribe nombre, código o pasa el lector de barras. Al presionar Enter con 1 coincidencia o código exacto, el producto entra directo al carrito (F3 / Ctrl+F).',
+            beforeShow: () => { if (typeof window.switchView === 'function') window.switchView('view-pos'); }
+        },
+        {
+            targetId: 'products-grid',
+            title: '2. Catálogo Visual y Categorías',
+            text: 'Filtra rápido por categoría arriba o toca cualquier tarjeta para sumarla. Un badge azul indica en vivo cuántas unidades ya van en tu orden.'
+        },
+        {
+            targetId: 'cart-sidebar',
+            title: '3. Orden Actual, Espera y Cantidad',
+            text: 'Ajusta cantidades con +, - o escribiendo el número. Usa "Espera" si un cliente va a buscar algo más sin frenar la fila, o F8 para limpiar.'
         },
         {
             targetId: 'show-checkout-btn',
-            title: '💰 Cobra al Cliente',
-            text: 'Presiona "Pagar Ahora". Se abrirá la ventana de cobro donde eliges: Efectivo USD 💵, Bolívares 🇻🇪, Pago Móvil 📱 o Punto de Venta 💳. El ticket se imprime solo.',
-        },
-
-        // ====== BLOQUE 3: CLIENTES Y FIAOS ======
-        {
-            targetId: 'nav-clients',
-            title: '👥 Tus Clientes',
-            text: 'Guarda los datos de tus clientes frecuentes. Así sus ventas quedan registradas con nombre y cédula.',
-            beforeShow: () => window.switchView('view-clients')
-        },
-        {
-            targetId: 'nav-credits',
-            title: '📋 Los Fiaos',
-            text: 'Si alguien te dice "te pago después", registra la venta como Fiado. Aquí verás todas las deudas pendientes y puedes marcarlas como pagadas.',
-            beforeShow: () => window.switchView('view-credits')
-        },
-
-        // ====== BLOQUE 4: GASTOS ======
-        {
-            targetId: 'nav-expenses',
-            title: '💸 Tus Gastos',
-            text: 'Registra alquiler, luz, hielo, empleados... Todo lo que gastas. Así los reportes te dicen cuánto GANASTE de verdad, no solo cuánto entró.',
-            beforeShow: () => window.switchView('view-expenses')
-        },
-
-        // ====== BLOQUE 5: CIERRE DE CAJA ======
-        {
-            targetId: 'nav-reports',
-            title: '📊 Reporte del Día',
-            text: 'Aquí ves TODO lo que vendiste hoy desglosado por método de pago. Es tu caja en tiempo real.',
-            beforeShow: () => window.switchView('view-reports')
-        },
-        {
-            targetId: 'clear-reports-btn',
-            title: '🧾 CERRAR LA CAJA',
-            text: '¡LO MÁS IMPORTANTE! Al terminar el turno, presiona aquí. Se genera el Reporte Z, se envía por WhatsApp al jefe, y la caja queda limpia para mañana.',
-        },
-
-        // ====== BLOQUE 6: HERRAMIENTAS PRO ======
-        {
-            targetId: 'nav-purchases',
-            title: '🤖 Escáner IA de Facturas',
-            text: 'Toma una foto de la factura de tu proveedor. La IA lee los productos, precios de costo y actualiza todo tu inventario automáticamente. ¡Magia pura!',
-            beforeShow: () => window.switchView('view-purchases')
-        },
-        {
-            targetId: 'nav-analytics',
-            title: '📈 Rendimiento del Negocio',
-            text: 'Gráficos de ventas, ganancias y gastos por día. Sabrás exactamente cuánto dinero estás generando DE VERDAD.',
-            beforeShow: () => window.switchView('view-analytics')
-        },
-        {
-            targetId: 'nav-help',
-            title: '📖 Guía de Ayuda',
-            text: '¡Último paso! Si se te olvida algo, aquí tienes una guía completa con instrucciones para cada función. ¡Ya eres un experto en Caja Fresh! 🏆',
-            beforeShow: () => window.switchView('view-help')
+            title: '4. Terminal de Cobro (Enter / F12)',
+            text: 'Acepta Efectivo USD, Bolívares, Pago Móvil con verificación automática, Punto, Mixto o Fiado, e imprime el ticket al instante.'
         }
     ];
 
-    window.TutorialEngine.startTour(steps);
+    const managerSteps = [
+        ...cashierSteps,
+        {
+            targetId: 'nav-inventory',
+            title: '5. Inventario y Precios',
+            text: 'Carga productos nuevos en Modo Rápido (1 pantalla) o Modo Avanzado para costos, márgenes, vencimientos y variantes.'
+        },
+        {
+            targetId: 'nav-clients',
+            title: '6. Clientes y Fiaos',
+            text: 'Registra clientes frecuentes para asociarlos a sus tickets y lleva el control de abonos o créditos pendientes.'
+        },
+        {
+            targetId: 'nav-reports',
+            title: '7. Reportes y Cierre Diario (Corte Z)',
+            text: 'Consulta tus ventas del día desglosadas por método de pago, cuadra tu caja física y envía el Corte Z por WhatsApp al dueño.'
+        },
+        {
+            targetId: 'pos-quick-tour-btn',
+            title: '8. Siempre a tu alcance',
+            text: 'Cada vez que necesites ubicar una función, ver tu checklist de arranque o consultar atajos de teclado (F1), abre "Guía" aquí arriba.',
+            beforeShow: () => { if (typeof window.switchView === 'function') window.switchView('view-pos'); }
+        }
+    ];
+
+    window.TutorialEngine.startTour(isCashier ? cashierSteps : managerSteps);
+};
+
+window.openPOSGuideHub = () => {
+    const isCashier = _normalizeUserRole(currentRole) === 'cashier';
+    const companyConfigured = !!(settings?.companyName && settings.companyName !== 'Mi Negocio' && settings.companyName !== 'Caja Fresh' && parseFloat(settings?.exchangeRate) > 0);
+    const realProductsCount = (products || []).filter(p => !String(p.id || '').startsWith('sample_')).length;
+    const hasProducts = (products || []).length > 0 && realProductsCount > 0;
+    const hasSales = (sales || []).length > 0;
+    const tourDone = localStorage.getItem('freshpos_master_tour_done') === 'true';
+
+    const row = (done, title, desc, actionJs, actionLabel) => `
+        <div class="flex items-center justify-between gap-3 p-3 border ${done ? 'border-emerald-200 bg-emerald-50/50' : 'border-[#DFDDD4] bg-[#FBFBF9]'} rounded-[4px] text-left">
+            <div class="flex items-start gap-2.5 min-w-0">
+                <span class="w-5 h-5 rounded-[3px] flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-bold ${done ? 'bg-emerald-600 text-white' : 'bg-[#EAE7DF] text-[#57554F]'}">
+                    <i class="fas ${done ? 'fa-check' : 'fa-circle-dot'}"></i>
+                </span>
+                <div class="min-w-0">
+                    <p class="text-xs font-extrabold text-[#141413] leading-tight">${title}</p>
+                    <p class="text-[11px] text-[#6B6860] leading-snug mt-0.5">${desc}</p>
+                </div>
+            </div>
+            <button type="button" onclick="Swal.close(); ${actionJs}"
+                class="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-[3px] border border-[#DFDDD4] bg-white text-[#141413] hover:border-[#1D4ED8] hover:text-[#1D4ED8] transition-colors shrink-0 cursor-pointer">
+                ${actionLabel}
+            </button>
+        </div>
+    `;
+
+    const checklistHtml = isCashier
+        ? `
+            ${row(hasSales, '1. Realizar un cobro en caja', hasSales ? `${sales.length} venta(s) registrada(s) hoy.` : 'Busca o toca un producto y cobra con Enter o clic en Pagar Ahora.', 'if(typeof switchView===\'function\') switchView(\'view-pos\');', 'Ir al POS')}
+            ${row(tourDone, '2. Recorrido de Caja Rápida (4 pasos)', tourDone ? 'Ya viste cómo buscar, pausar órdenes y cobrar.' : 'Aprende en 30 segundos el flujo esencial de cajero.', 'if(typeof window.startMasterTour===\'function\') window.startMasterTour();', tourDone ? 'Repetir' : 'Ver Tour')}
+        `
+        : `
+            ${row(companyConfigured, '1. Datos del negocio y tasa USD/Bs', companyConfigured ? `${settings.companyName} · Tasa ${settings.exchangeRate} Bs` : 'Personaliza nombre del ticket, teléfono y tasa del día.', 'if(typeof showSetupWizard===\'function\') showSetupWizard();', 'Configurar')}
+            ${row(hasProducts, '2. Cargar tu catálogo real', hasProducts ? `${realProductsCount} productos propios listos en inventario.` : 'Agrega tus productos o edita los de muestra con precios reales.', 'if(typeof switchView===\'function\') switchView(\'view-inventory\');', 'Inventario')}
+            ${row(hasSales, '3. Realizar tu primera venta de prueba', hasSales ? `${sales.length} venta(s) registrada(s) en caja.` : 'Busca o toca un producto y cobra con Enter o clic en Pagar Ahora.', 'if(typeof switchView===\'function\') switchView(\'view-pos\');', 'Ir al POS')}
+            ${row(tourDone, '4. Recorrido guiado por cada módulo', tourDone ? 'Ya completaste el tour de 8 pasos.' : 'Conoce en 1 minuto dónde están Inventario, Clientes, Reportes y Cobro.', 'if(typeof window.startMasterTour===\'function\') window.startMasterTour();', tourDone ? 'Repetir' : 'Ver Tour')}
+        `;
+
+    Swal.fire({
+        title: '<div class="text-left text-base font-extrabold text-[#141413] tracking-tight">Guía Rápida · ¿Dónde está cada cosa?</div>',
+        html: `
+            <div class="space-y-3 text-left">
+                <p class="text-xs text-[#57554F] leading-relaxed">${isCashier ? 'Accesos esenciales para operar la caja rápido sin complicaciones.' : 'Usa esta lista para poner tu caja a punto el primer día o inicia el tour interactivo.'}</p>
+                <div class="space-y-2">${checklistHtml}</div>
+                <div class="grid ${isCashier ? 'grid-cols-2' : 'grid-cols-3'} gap-2 pt-2 border-t border-[#EAE7DF]">
+                    <button type="button" onclick="Swal.close(); if(typeof window.startMasterTour==='function') window.startMasterTour();"
+                        class="py-2.5 px-3 bg-[#141413] hover:bg-[#1D4ED8] text-[#F7F6F2] rounded-[4px] text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer">
+                        <i class="fas fa-play mr-1"></i> ${isCashier ? 'Tour (4 pasos)' : 'Tour (8 pasos)'}
+                    </button>
+                    <button type="button" onclick="Swal.close(); if(typeof window.showPOSShortcutsModal==='function') window.showPOSShortcutsModal();"
+                        class="py-2.5 px-3 bg-[#F7F6F2] hover:bg-[#EAE7DF] text-[#141413] border border-[#DFDDD4] rounded-[4px] text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer">
+                        <i class="fas fa-keyboard mr-1"></i> Atajos (F1)
+                    </button>
+                    ${isCashier ? '' : `
+                    <button type="button" onclick="Swal.close(); if(typeof switchView==='function') switchView('view-server');"
+                        class="py-2.5 px-3 bg-[#F7F6F2] hover:bg-[#EAE7DF] text-[#141413] border border-[#DFDDD4] rounded-[4px] text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer">
+                        <i class="fas fa-qrcode mr-1"></i> Apps Móviles
+                    </button>
+                    `}
+                </div>
+            </div>
+        `,
+        showConfirmButton: false,
+        showCloseButton: true,
+        width: '560px'
+    });
 };
 
 window.resetTutorial = () => {
-    localStorage.removeItem('puntopila_master_tour_done');
+    localStorage.removeItem('freshpos_master_tour_done');
     onboardingState = { welcome: false, sidebar: false, pos: false, scanner: false, analytics: false, server: false };
     saveOnboarding();
     window.startMasterTour();
@@ -1197,7 +1421,7 @@ window.resetTutorial = () => {
 window.skipTutorial = () => {
     if (window.TutorialEngine) {
         window.TutorialEngine.hide();
-        localStorage.setItem('puntopila_master_tour_done', 'true');
+        localStorage.setItem('freshpos_master_tour_done', 'true');
     }
 };
 
@@ -1441,7 +1665,7 @@ function migrateLegacyToTenant() {
 const TAX_RATE = 0; // IVA Eliminado globalmente en v16
 let currentTicketNumber = parseInt(tenantGet('freshpos_ticket')) || 1;
 let autoCloseTimer = null;
-let currentRole = 'admin';
+let currentRole = null; window.currentRole = null;
 let searchTerm = '';
 let inventorySearchTerm = '';
 let currentCategory = 'Todos';
@@ -1560,42 +1784,104 @@ const debounce = (func, wait) => {
 };
 
 
-// Helper para pestañas del Modal de Producto (Valery POS)
-window.switchProductModalTab = (tabName) => {
-    document.querySelectorAll('.prod-modal-tab-btn').forEach(btn => {
-        btn.classList.remove('active', 'border-b-2', 'border-brand-600', 'text-brand-600');
-        btn.classList.add('border-transparent', 'text-slate-500');
-    });
+// Helper de Modo Rápido vs Avanzado (Gerente) y pestañas del Modal de Producto
+window._vesManuallyEdited = false;
+window._usdManuallyEdited = false;
+window._eurManuallyEdited = false;
 
-    const activeBtn = document.getElementById(`prod-tab-btn-${tabName}`);
-    if (activeBtn) {
-        activeBtn.classList.add('active', 'border-b-2', 'border-brand-600', 'text-brand-600');
-        activeBtn.classList.remove('border-transparent', 'text-slate-500');
+window.setProductModalMode = (mode = 'simple', persist = true) => {
+    const resolved = mode === 'advanced' ? 'advanced' : 'simple';
+    if (persist) {
+        try { localStorage.setItem('freshpos_product_modal_mode', resolved); } catch (e) {}
     }
 
-    document.querySelectorAll('.prod-modal-panel').forEach(panel => {
+    const simpleBtn = document.getElementById('prod-mode-simple-btn');
+    const advBtn = document.getElementById('prod-mode-advanced-btn');
+    const advSection = document.getElementById('prod-advanced-section');
+    const quickHint = document.getElementById('prod-quick-advanced-hint');
+
+    if (simpleBtn && advBtn) {
+        if (resolved === 'advanced') {
+            advBtn.className = 'px-2.5 py-1 rounded-[3px] text-[11px] font-bold bg-[#1D4ED8] text-white transition-colors cursor-pointer';
+            simpleBtn.className = 'px-2.5 py-1 rounded-[3px] text-[11px] font-bold text-[#A3A098] hover:text-white transition-colors cursor-pointer';
+        } else {
+            simpleBtn.className = 'px-2.5 py-1 rounded-[3px] text-[11px] font-bold bg-[#1D4ED8] text-white transition-colors cursor-pointer';
+            advBtn.className = 'px-2.5 py-1 rounded-[3px] text-[11px] font-bold text-[#A3A098] hover:text-white transition-colors cursor-pointer';
+        }
+    }
+
+    if (advSection) advSection.classList.toggle('hidden', resolved !== 'advanced');
+    if (quickHint) quickHint.classList.toggle('hidden', resolved === 'advanced');
+};
+
+window._updateProductImagePreview = (srcVal) => {
+    const val = String(srcVal || '').trim();
+    const preview = document.getElementById('product-img-preview');
+    const placeholder = document.getElementById('product-img-placeholder');
+    const clearBtn = document.getElementById('product-img-clear-btn');
+
+    if (!preview) return;
+    if (val) {
+        preview.onerror = () => {
+            preview.classList.add('hidden');
+            if (placeholder) placeholder.classList.remove('hidden');
+        };
+        preview.src = val;
+        preview.classList.remove('hidden');
+        if (placeholder) placeholder.classList.add('hidden');
+        if (clearBtn) clearBtn.classList.remove('hidden');
+    } else {
+        preview.removeAttribute('src');
+        preview.classList.add('hidden');
+        if (placeholder) placeholder.classList.remove('hidden');
+        if (clearBtn) clearBtn.classList.add('hidden');
+    }
+};
+
+window.switchProductModalTab = (tabName) => {
+    const resolvedTab = (!tabName || tabName === 'general') ? 'precios' : tabName;
+    if (tabName && tabName !== 'general') {
+        window.setProductModalMode('advanced', false);
+    }
+
+    document.querySelectorAll('.prod-modal-tab-btn').forEach(btn => {
+        btn.classList.remove('active', 'border-[#1D4ED8]', 'text-[#1D4ED8]');
+        btn.classList.add('border-transparent', 'text-[#6B6860]');
+    });
+
+    const activeBtn = document.getElementById(`prod-tab-btn-${resolvedTab}`);
+    if (activeBtn) {
+        activeBtn.classList.add('active', 'border-[#1D4ED8]', 'text-[#1D4ED8]');
+        activeBtn.classList.remove('border-transparent', 'text-[#6B6860]');
+    }
+
+    document.querySelectorAll('#prod-advanced-section .prod-modal-panel').forEach(panel => {
         panel.classList.add('hidden');
     });
 
-    const activePanel = document.getElementById(`prod-panel-${tabName}`);
+    const activePanel = document.getElementById(`prod-panel-${resolvedTab}`);
     if (activePanel) {
         activePanel.classList.remove('hidden');
     }
 };
 
-// Calculadora de Costos & Márgenes en Vivo (Valery POS)
+// Calculadora de Costos & Márgenes en Vivo
 window.calculateProductMargin = (triggeredBy = 'price') => {
-    const usdRate = settings.exchangeRate || 42.50;
+    const usdRate = parseFloat(settings.exchangeRate) || 36.50;
+    const eurToUsd = typeof _getEURtoUSDRate === 'function' ? _getEURtoUSDRate() : 1.08;
     const costInput = document.getElementById('product-cost-price');
     const marginInput = document.getElementById('product-margin-pct');
     const priceUsdInput = document.getElementById('product-price-usd');
     const priceVesInput = document.getElementById('product-price-ves');
+    const priceEurInput = document.getElementById('product-price-eur');
     const profitUsdEl = document.getElementById('product-profit-usd');
     const profitVesEl = document.getElementById('product-profit-ves');
     const profitBadgeEl = document.getElementById('product-profit-badge');
     const tasaDisplayEl = document.getElementById('modal-tasa-display');
+    const tasaInlineEl = document.getElementById('modal-tasa-inline');
 
     if (tasaDisplayEl) tasaDisplayEl.textContent = usdRate.toFixed(2);
+    if (tasaInlineEl) tasaInlineEl.textContent = usdRate.toFixed(2);
 
     const cost = parseFloat(costInput?.value) || 0;
     let priceUSD = parseFloat(priceUsdInput?.value) || 0;
@@ -1605,15 +1891,27 @@ window.calculateProductMargin = (triggeredBy = 'price') => {
         if (cost > 0 && margin >= 0) {
             priceUSD = cost * (1 + (margin / 100));
             if (priceUsdInput) priceUsdInput.value = priceUSD.toFixed(2);
-            if (priceVesInput) priceVesInput.value = (priceUSD * usdRate).toFixed(2);
+            if (priceVesInput && !window._vesManuallyEdited) priceVesInput.value = (priceUSD * usdRate).toFixed(2);
+            if (priceEurInput && !window._eurManuallyEdited) priceEurInput.value = (priceUSD / eurToUsd).toFixed(2);
         }
     } else if (triggeredBy === 'price' || triggeredBy === 'cost') {
         if (cost > 0 && priceUSD >= 0) {
             margin = ((priceUSD - cost) / cost) * 100;
             if (marginInput) marginInput.value = margin.toFixed(1);
         }
-        if (triggeredBy === 'price' && priceVesInput && (document.activeElement === priceUsdInput || !priceVesInput.value || parseFloat(priceVesInput.value) === 0)) {
-            priceVesInput.value = (priceUSD * usdRate).toFixed(2);
+        if (triggeredBy === 'price' && priceVesInput && (!window._vesManuallyEdited || document.activeElement === priceUsdInput || !priceVesInput.value || parseFloat(priceVesInput.value) === 0)) {
+            if (priceUSD > 0) {
+                priceVesInput.value = (priceUSD * usdRate).toFixed(2);
+            } else if (document.activeElement === priceUsdInput) {
+                priceVesInput.value = '';
+            }
+        }
+        if (triggeredBy === 'price' && priceEurInput && (!window._eurManuallyEdited || document.activeElement === priceUsdInput || !priceEurInput.value || parseFloat(priceEurInput.value) === 0)) {
+            if (priceUSD > 0) {
+                priceEurInput.value = (priceUSD / eurToUsd).toFixed(2);
+            } else if (document.activeElement === priceUsdInput) {
+                priceEurInput.value = '';
+            }
         }
     }
 
@@ -1876,6 +2174,22 @@ window.wizardFinish = () => {
     // Render everything with new data
     if (typeof renderProducts === 'function') renderProducts();
     if (typeof renderInventory === 'function') renderInventory();
+
+    if (!localStorage.getItem('freshpos_master_tour_done')) {
+        Swal.fire({
+            title: 'Negocio configurado',
+            text: '¿Quieres hacer un recorrido interactivo de 1 minuto para ubicar cada herramienta?',
+            icon: 'success',
+            showCancelButton: true,
+            confirmButtonText: 'Iniciar Tour Guiado',
+            cancelButtonText: 'Explorar por mi cuenta',
+            confirmButtonColor: '#1D4ED8'
+        }).then((res) => {
+            if (res.isConfirmed && typeof window.startMasterTour === 'function') {
+                window.startMasterTour();
+            }
+        });
+    }
 };
 
 function showSetupWizard() {
@@ -2557,7 +2871,6 @@ function initNavigation() {
         'nav-proveedores': 'view-proveedores',
         'nav-credits': 'view-credits',
         'nav-expenses': 'view-expenses',
-        'nav-provisionar': 'view-provisionar',
         'nav-transfers': 'view-transfers',
         'nav-purchase-orders': 'view-purchase-orders',
         'nav-excel-export': 'view-excel-export',
@@ -2619,11 +2932,6 @@ function initNavigation() {
         if (viewId === 'view-credits') renderCredits();
         if (viewId === 'view-expenses') renderExpenses();
         if (viewId === 'view-proveedores') { if (typeof renderProveedores === 'function') renderProveedores(); }
-        if (viewId === 'view-provisionar') {
-            if (window.Provisionar && typeof window.Provisionar.init === 'function') {
-                window.Provisionar.init();
-            }
-        }
         if (viewId === 'view-transfers') { if (typeof renderTransfers === 'function') renderTransfers(); }
         if (viewId === 'view-purchase-orders') { if (typeof renderPurchaseOrders === 'function') renderPurchaseOrders(); }
         if (viewId === 'view-server') initMobileServer();
@@ -2675,11 +2983,6 @@ function initNavigation() {
     const cashupNav = document.getElementById('nav-cashup');
     if (cashupNav) {
         cashupNav.addEventListener('click', (e) => {
-        // ROLE GUARD: Block rate change for cajero
-        if (typeof currentRole !== 'undefined' && currentRole === 'cajero') {
-            Swal.fire('Acceso Denegado', 'Solo el administrador puede modificar las tasas de cambio. Contacta a tu supervisor.', 'warning');
-            return;
-        }
             e.preventDefault();
             document.querySelectorAll('.nav-item').forEach(el => {
                 el.classList.remove('bg-emerald-50', 'bg-rose-50', 'bg-amber-50', 'text-emerald-600', 'text-rose-600', 'text-amber-600', 'text-brand-600', 'bg-brand-50');
@@ -2980,6 +3283,45 @@ function initSettingsAndAutoClose() {
 // ==========================================
 // POS SYSTEM LOGIC
 // ==========================================
+function _findProductByBarcode(rawCode) {
+    const code = String(rawCode || '').trim();
+    if (!code) return null;
+    for (let i = 0; i < (products || []).length; i++) {
+        const prod = products[i];
+        if (prod.barcode && String(prod.barcode).trim() === code) {
+            return { product: prod, flavor: null };
+        }
+        if (prod.flavorBarcodes && typeof prod.flavorBarcodes === 'object') {
+            for (const [flavor, fb] of Object.entries(prod.flavorBarcodes)) {
+                if (fb && String(fb).trim() === code) {
+                    return { product: prod, flavor };
+                }
+            }
+        }
+    }
+    return null;
+}
+
+function _filterPOSProducts(term, category) {
+    const cat = category || currentCategory || 'Todos';
+    const s = (term || '').toLowerCase().trim();
+    return (products || []).filter(p => {
+        const matchesCat = (!cat || cat === 'Todos') || p.category === cat;
+        if (!s) return matchesCat;
+        const flavorCodes = (p.flavorBarcodes && typeof p.flavorBarcodes === 'object')
+            ? Object.values(p.flavorBarcodes).join(' ').toLowerCase()
+            : '';
+        const matchesSearch =
+            (p.name && p.name.toLowerCase().includes(s)) ||
+            (p.category && p.category.toLowerCase().includes(s)) ||
+            (p.id && String(p.id).toLowerCase().includes(s)) ||
+            (p.description && p.description.toLowerCase().includes(s)) ||
+            (p.barcode && String(p.barcode).toLowerCase().includes(s)) ||
+            (flavorCodes && flavorCodes.includes(s));
+        return matchesCat && matchesSearch;
+    });
+}
+
 function initPOS() {
     const orderNumDisp = document.getElementById('order-number-display');
     if (orderNumDisp) orderNumDisp.textContent = `Ticket #${padTicketNumber(currentTicketNumber)}`;
@@ -2987,10 +3329,11 @@ function initPOS() {
     const posCatContainer = document.getElementById('pos-categories-container');
     if (posCatContainer) {
         posCatContainer.addEventListener('click', (e) => {
-            if (e.target.classList.contains('category-btn')) {
+            const btn = e.target.closest('.category-btn');
+            if (btn) {
                 posCatContainer.querySelectorAll('.category-btn').forEach(b => b.classList.remove('active'));
-                e.target.classList.add('active');
-                currentCategory = e.target.dataset.category;
+                btn.classList.add('active');
+                currentCategory = btn.dataset.category || 'Todos';
                 renderProducts();
             }
         });
@@ -2999,34 +3342,75 @@ function initPOS() {
     const searchInput = document.getElementById('search-product');
     const clearProdBtn = document.getElementById('clear-search-product-btn');
     if (searchInput) {
-        const debouncedPOSSearch = debounce((term) => {
-            searchTerm = term.toLowerCase().trim();
-            renderProducts();
-        }, 80);
+        let searchDebounceTimer = null;
+        const cancelSearchDebounce = () => {
+            if (searchDebounceTimer) {
+                clearTimeout(searchDebounceTimer);
+                searchDebounceTimer = null;
+            }
+        };
 
         searchInput.addEventListener('input', (e) => {
             const val = e.target.value;
             if (clearProdBtn) clearProdBtn.classList.toggle('hidden', !val);
+            cancelSearchDebounce();
             if (!val.trim()) {
                 searchTerm = '';
                 renderProducts();
             } else {
-                debouncedPOSSearch(val);
+                searchDebounceTimer = setTimeout(() => {
+                    searchDebounceTimer = null;
+                    searchTerm = (searchInput.value || '').toLowerCase().trim();
+                    renderProducts();
+                }, 80);
             }
         });
         searchInput.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
                 e.preventDefault();
+                cancelSearchDebounce();
                 if (typeof window.clearPOSProductSearch === 'function') window.clearPOSProductSearch();
                 searchInput.blur();
             } else if (e.key === 'Enter') {
                 e.preventDefault();
+                e.stopPropagation();
+                cancelSearchDebounce();
+                const rawQuery = searchInput.value.trim();
+                if (rawQuery) {
+                    const clearSearchBox = () => {
+                        cancelSearchDebounce();
+                        searchInput.value = '';
+                        searchTerm = '';
+                        if (clearProdBtn) clearProdBtn.classList.add('hidden');
+                        renderProducts();
+                    };
+
+                    const barcodeMatch = _findProductByBarcode(rawQuery);
+                    if (barcodeMatch) {
+                        addToCart(barcodeMatch.product, barcodeMatch.flavor);
+                        clearSearchBox();
+                        Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `Agregado: ${barcodeMatch.product.name}${barcodeMatch.flavor ? ' (' + barcodeMatch.flavor + ')' : ''}`, showConfirmButton: false, timer: 1100 });
+                        return;
+                    }
+
+                    const matches = _filterPOSProducts(rawQuery, currentCategory);
+                    if (matches.length === 1) {
+                        addToCart(matches[0]);
+                        clearSearchBox();
+                    }
+                    return;
+                }
+
                 if (cart && cart.length > 0) {
                     const chkBtn = document.getElementById('show-checkout-btn');
                     if (chkBtn && !chkBtn.disabled) chkBtn.click();
                 }
             }
         });
+    }
+
+    if (typeof window.updateHeldOrdersBadge === 'function') {
+        window.updateHeldOrdersBadge();
     }
 
     document.getElementById('view-recent-sales-btn')?.addEventListener('click', () => {
@@ -3166,43 +3550,62 @@ window.viewSaleDetail = (ticket) => {
     });
 };
 
+function _getProductQtyInCart(productId) {
+    if (!Array.isArray(cart) || !productId) return 0;
+    return cart.reduce((sum, item) => {
+        if (item.id === productId || item.parentId === productId) {
+            return sum + (Number(item.qty) || 0);
+        }
+        return sum;
+    }, 0);
+}
+
+window.syncProductCardBadges = () => {
+    const cards = document.querySelectorAll('#products-grid .product-card[data-product-id]');
+    cards.forEach(card => {
+        const pid = card.getAttribute('data-product-id');
+        const qty = _getProductQtyInCart(pid);
+        const badge = card.querySelector('.product-cart-badge');
+        if (badge) {
+            if (qty > 0) {
+                badge.textContent = `×${qty} en orden`;
+                badge.classList.remove('hidden');
+            } else {
+                badge.textContent = '';
+                badge.classList.add('hidden');
+            }
+        }
+        card.classList.toggle('ring-2', qty > 0);
+        card.classList.toggle('ring-[#1D4ED8]', qty > 0);
+    });
+};
+
 function renderProducts() {
     const grid = document.getElementById('products-grid');
     if (!grid) return;
 
-    const filtered = (products || []).filter(p => {
-        const matchesCat = (!currentCategory || currentCategory === 'Todos') || p.category === currentCategory;
-        const s = (searchTerm || '').toLowerCase().trim();
-        if (!s) return matchesCat;
-        const matchesSearch = 
-            (p.name && p.name.toLowerCase().includes(s)) || 
-            (p.category && p.category.toLowerCase().includes(s)) ||
-            (p.id && String(p.id).toLowerCase().includes(s)) ||
-            (p.description && p.description.toLowerCase().includes(s)) ||
-            (p.barcode && String(p.barcode).toLowerCase().includes(s));
-        return matchesCat && matchesSearch;
-    });
+    const filtered = _filterPOSProducts(searchTerm, currentCategory);
 
     let categoryHeaderHTML = '';
     if (currentCategory && currentCategory !== 'Todos') {
-        categoryHeaderHTML = `<div class="col-span-full mb-4 flex items-center justify-between bg-slate-100 dark:bg-slate-700/60 px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-600">
+        categoryHeaderHTML = `<div class="col-span-full mb-3 flex items-center justify-between bg-[#F7F6F2] dark:bg-[#1C1C1A] px-4 py-2.5 rounded-[4px] border border-[#DFDDD4] dark:border-[#2E2E2B]">
             <div class="flex items-center gap-3">
-                <button onclick="selectCategory('Todos')" class="w-9 h-9 rounded-xl bg-white dark:bg-slate-800 text-brand-600 dark:text-brand-400 hover:bg-brand-500 hover:text-white flex items-center justify-center transition-all font-bold shadow-sm" title="Ver todos">
-                    <i class="fas fa-arrow-left text-sm"></i>
+                <button type="button" onclick="selectCategory('Todos')" class="w-8 h-8 rounded-[3px] bg-white dark:bg-[#141413] border border-[#DFDDD4] dark:border-[#2E2E2B] text-[#141413] dark:text-[#F5F4F0] hover:border-[#1D4ED8] hover:text-[#1D4ED8] flex items-center justify-center transition-colors font-bold cursor-pointer" title="Ver todos">
+                    <i class="fas fa-arrow-left text-xs"></i>
                 </button>
                 <div>
-                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Categoría seleccionada</span>
-                    <span class="text-base font-black text-slate-800 dark:text-white">${currentCategory}</span>
+                    <span class="font-mono text-[9px] font-bold text-[#6B6860] uppercase tracking-[0.14em] block">Categoría activa</span>
+                    <span class="text-sm font-extrabold text-[#141413] dark:text-[#F5F4F0]">${currentCategory}</span>
                 </div>
             </div>
-            <button onclick="selectCategory('Todos')" class="px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-brand-50 hover:text-brand-600 text-xs font-bold text-slate-600 dark:text-slate-200 rounded-xl transition-all border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 shadow-sm">
-                <i class="fas fa-layer-group text-brand-500"></i> Ver todos los productos
+            <button type="button" onclick="selectCategory('Todos')" class="px-3 py-1.5 bg-white dark:bg-[#141413] hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-xs font-bold text-[#57554F] dark:text-[#A3A098] rounded-[3px] transition-colors border border-[#DFDDD4] dark:border-[#2E2E2B] flex items-center gap-1.5 cursor-pointer">
+                <i class="fas fa-layer-group text-[#1D4ED8]"></i> Ver todos
             </button>
         </div>`;
     }
 
     if (filtered.length === 0) {
-        grid.innerHTML = categoryHeaderHTML + `<div class="col-span-full py-16 text-center text-slate-400 font-bold">
+        grid.innerHTML = categoryHeaderHTML + `<div class="col-span-full py-16 text-center text-[#6B6860] font-bold">
             <i class="fas fa-box-open text-4xl mb-3 block opacity-40"></i>
             No se encontraron productos ${currentCategory && currentCategory !== 'Todos' ? 'en ' + currentCategory : ''}.
         </div>`;
@@ -3212,31 +3615,34 @@ function renderProducts() {
     const fragment = document.createDocumentFragment();
     filtered.forEach(product => {
         const isOutOfStock = product.stock <= 0;
+        const inCartQty = _getProductQtyInCart(product.id);
         const card = document.createElement('div');
-        card.className = `bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden group cursor-pointer transition-all duration-300 ${isOutOfStock ? 'opacity-50 pointer-events-none grayscale' : 'hover:shadow-xl hover:-translate-y-1'}`;
+        card.setAttribute('data-product-id', product.id);
+        card.className = `product-card bg-white dark:bg-[#1C1C1A] rounded-[4px] border border-[#DFDDD4] dark:border-[#2E2E2B] overflow-hidden group cursor-pointer transition-all duration-150 ${inCartQty > 0 ? 'ring-2 ring-[#1D4ED8]' : ''} ${isOutOfStock ? 'opacity-50 pointer-events-none grayscale' : 'hover:border-[#141413] dark:hover:border-[#6B6860] active:scale-[0.98]'}`;
         card.onclick = () => addToCart(product);
 
         card.innerHTML = `
-            <div class="h-40 bg-slate-100 dark:bg-slate-700 relative overflow-hidden flex items-center justify-center">
-                <img src="${product.img || 'icon.ico'}" alt="${product.name}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" onerror="this.src='icon.ico'">
-                ${isOutOfStock ? '<div class="absolute inset-0 bg-red-500/80 text-white font-black text-xl flex items-center justify-center backdrop-blur-sm z-10">AGOTADO</div>' : ''}
-                ${product.promoPrice ? '<div class="absolute top-2 left-2 bg-rose-500 text-white font-black px-2 py-1 rounded-lg text-xs shadow-sm z-0 animate-pulse">PROMO</div>' : ''}
-                <div class="absolute top-2 right-2 bg-white/90 dark:bg-slate-800/90 backdrop-blur text-brand-600 dark:text-brand-400 font-black px-2 py-1 rounded-lg text-sm shadow-sm z-0">
+            <div class="h-36 bg-[#F2F0EA] dark:bg-[#141413] relative overflow-hidden flex items-center justify-center">
+                <img src="${product.img || 'icon.ico'}" alt="${product.name}" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" onerror="this.src='icon.ico'">
+                ${isOutOfStock ? '<div class="absolute inset-0 bg-rose-600/85 text-white font-black text-base tracking-wider flex items-center justify-center z-10">AGOTADO</div>' : ''}
+                ${product.promoPrice ? '<div class="absolute top-2 left-2 bg-rose-600 text-white font-mono font-bold px-2 py-0.5 rounded-[2px] text-[10px] tracking-wider z-0">PROMO</div>' : ''}
+                <div class="product-cart-badge ${inCartQty > 0 ? '' : 'hidden'} absolute bottom-2 left-2 bg-[#1D4ED8] text-white font-mono font-bold px-2 py-0.5 rounded-[3px] text-[11px] shadow-sm z-10">${inCartQty > 0 ? `×${inCartQty} en orden` : ''}</div>
+                <div class="absolute top-2 right-2 bg-white/95 dark:bg-[#141413]/95 text-[#141413] dark:text-[#F5F4F0] border border-[#DFDDD4] dark:border-[#2E2E2B] font-mono font-bold px-2 py-0.5 rounded-[3px] text-[11px] z-0">
                     ${product.stock} disp
                 </div>
             </div>
-            <div class="p-4 bg-white dark:bg-slate-800 relative">
-                <p class="text-xs text-brand-500 dark:text-brand-400 font-bold uppercase tracking-wider mb-1">${product.category || 'General'}</p>
-                <h4 class="font-bold text-slate-800 dark:text-slate-100 line-clamp-2 leading-tight mb-2">${product.name}</h4>
-                <div class="text-xl font-black text-slate-800 dark:text-white">
+            <div class="p-3.5 bg-white dark:bg-[#1C1C1A] relative">
+                <p class="font-mono text-[10px] text-[#1D4ED8] dark:text-[#60A5FA] font-bold uppercase tracking-wider mb-1 truncate">${product.category || 'General'}</p>
+                <h4 class="font-bold text-sm text-[#141413] dark:text-[#F5F4F0] line-clamp-2 leading-snug mb-2 min-h-[2.3rem]">${product.name}</h4>
+                <div class="text-lg font-mono font-extrabold text-[#141413] dark:text-[#F5F4F0]">
                     ${product.promoPriceVES ? `
                         <span class="text-rose-600 dark:text-rose-400">${formatVES(product.promoPriceVES)}</span>
-                        <span class="text-sm line-through text-slate-400 ml-1 font-semibold">${formatVES(product.priceVES)}</span>
+                        <span class="text-xs line-through text-[#8E8B82] ml-1 font-semibold">${formatVES(product.priceVES)}</span>
                     ` : `
                         ${formatVES(product.priceVES)}
                     `}
                 </div>
-                <div class="text-xs font-bold text-slate-400 -mt-1">Ref: ${formatUSD(product.priceUSD || product.price)}</div>
+                <div class="text-[11px] font-mono font-semibold text-[#6B6860] mt-0.5">Ref: ${formatUSD(product.priceUSD || product.price)}</div>
             </div>
         `;
         fragment.appendChild(card);
@@ -3251,8 +3657,6 @@ window.selectCategory = (cat) => {
     document.querySelectorAll('.category-btn').forEach(b => {
         const isMatch = b.dataset.category === cat;
         b.classList.toggle('active', isMatch);
-        b.classList.toggle('bg-blue-600', isMatch);
-        b.classList.toggle('text-white', isMatch);
     });
     renderProducts();
 };
@@ -3315,7 +3719,22 @@ function initInventory() {
 
     const addProdBtn = document.getElementById('add-product-btn');
     if (addProdBtn) {
-        addProdBtn.addEventListener('click', () => {
+        addProdBtn.addEventListener('click', (e) => {
+            // Animación onda ripple al pulsar "+ Nuevo Producto"
+            const rect = addProdBtn.getBoundingClientRect();
+            const ripple = document.createElement('span');
+            const size = Math.max(rect.width, rect.height);
+            ripple.className = 'btn-ripple-wave';
+            ripple.style.width = ripple.style.height = `${size}px`;
+            ripple.style.left = `${(e.clientX ? e.clientX - rect.left : rect.width / 2) - size / 2}px`;
+            ripple.style.top = `${(e.clientY ? e.clientY - rect.top : rect.height / 2) - size / 2}px`;
+            addProdBtn.appendChild(ripple);
+            setTimeout(() => ripple.remove(), 600);
+
+            window._vesManuallyEdited = false;
+            window._usdManuallyEdited = false;
+            window._eurManuallyEdited = false;
+
             const pForm = document.getElementById('product-form');
             if (pForm) pForm.reset();
             const pId = document.getElementById('product-id');
@@ -3323,15 +3742,22 @@ function initInventory() {
             const pFeat = document.getElementById('product-featured');
             if (pFeat) pFeat.checked = false;
             const pTitle = document.getElementById('modal-product-title');
-            if (pTitle) pTitle.textContent = 'Nuevo Artículo';
+            if (pTitle) pTitle.textContent = 'Nuevo Producto';
             
             const badge = document.getElementById('product-code-badge');
             if (badge) badge.textContent = 'NUEVO';
 
-            window.switchProductModalTab('general');
+            const summaryChip = document.getElementById('prod-advanced-summary-chip');
+            if (summaryChip) summaryChip.textContent = 'Solo necesitas Nombre, Categoría, Precio (USD, Bs o EUR) y Stock.';
+
+            const savedMode = localStorage.getItem('freshpos_product_modal_mode') || 'simple';
+            window.setProductModalMode(savedMode, false);
+            window.switchProductModalTab('precios');
+            if (savedMode === 'simple') window.setProductModalMode('simple', false);
             
-            const preview = document.getElementById('product-img-preview');
-            if (preview) preview.classList.add('hidden');
+            window._updateProductImagePreview('');
+            const fileInp = document.getElementById('product-img-file');
+            if (fileInp) fileInp.value = '';
             
             const flavCont = document.getElementById('product-flavors-container');
             if (flavCont) flavCont.innerHTML = '<span class="text-xs text-slate-400 italic">Sin variantes configuradas</span>'; 
@@ -3350,7 +3776,8 @@ function initInventory() {
                 modal.classList.add('modal-open');
                 setTimeout(() => { 
                     modal.classList.add('modal-fade-in'); 
-                    if (content) content.classList.add('modal-scale-in'); 
+                    if (content) content.classList.add('modal-scale-in');
+                    document.getElementById('product-name')?.focus();
                 }, 10);
             }
         });
@@ -3364,7 +3791,7 @@ function initInventory() {
         }
     }));
 
-    // Real-time calculation listeners (Valery POS style)
+    // Cálculos en vivo y sincronización bidireccional USD <-> Bs
     const costEl = document.getElementById('product-cost-price');
     if (costEl) costEl.addEventListener('input', () => window.calculateProductMargin('cost'));
 
@@ -3372,28 +3799,133 @@ function initInventory() {
     if (marginEl) marginEl.addEventListener('input', () => window.calculateProductMargin('margin'));
 
     const priceUsdEl = document.getElementById('product-price-usd');
-    if (priceUsdEl) priceUsdEl.addEventListener('input', () => window.calculateProductMargin('price'));
-
     const priceVesEl = document.getElementById('product-price-ves');
-    if (priceVesEl) priceVesEl.addEventListener('input', window.updatePricePreviews);
-
     const priceEurEl = document.getElementById('product-price-eur');
-    if (priceEurEl) priceEurEl.addEventListener('input', window.updatePricePreviews);
+
+    if (priceUsdEl) priceUsdEl.addEventListener('input', () => {
+        window._usdManuallyEdited = true;
+        const usdRate = parseFloat(settings.exchangeRate) || 36.50;
+        const eurToUsd = typeof _getEURtoUSDRate === 'function' ? _getEURtoUSDRate() : 1.08;
+        const usdVal = parseFloat(priceUsdEl.value) || 0;
+        if (priceVesEl && !window._vesManuallyEdited) {
+            priceVesEl.value = usdVal > 0 ? (usdVal * usdRate).toFixed(2) : '';
+        }
+        if (priceEurEl && !window._eurManuallyEdited) {
+            priceEurEl.value = usdVal > 0 ? (usdVal / eurToUsd).toFixed(2) : '';
+        }
+        window.calculateProductMargin('price');
+    });
+
+    if (priceVesEl) priceVesEl.addEventListener('input', () => {
+        window._vesManuallyEdited = true;
+        const usdRate = parseFloat(settings.exchangeRate) || 36.50;
+        const eurToUsd = typeof _getEURtoUSDRate === 'function' ? _getEURtoUSDRate() : 1.08;
+        const vesVal = parseFloat(priceVesEl.value) || 0;
+        const calcUsd = vesVal > 0 ? (vesVal / usdRate) : 0;
+        if (priceUsdEl && !window._usdManuallyEdited) {
+            priceUsdEl.value = calcUsd > 0 ? calcUsd.toFixed(2) : '';
+        }
+        if (priceEurEl && !window._eurManuallyEdited) {
+            priceEurEl.value = calcUsd > 0 ? (calcUsd / eurToUsd).toFixed(2) : '';
+        }
+        window.updatePricePreviews();
+    });
+
+    if (priceEurEl) priceEurEl.addEventListener('input', () => {
+        window._eurManuallyEdited = true;
+        const usdRate = parseFloat(settings.exchangeRate) || 36.50;
+        const eurToUsd = typeof _getEURtoUSDRate === 'function' ? _getEURtoUSDRate() : 1.08;
+        const eurVal = parseFloat(priceEurEl.value) || 0;
+        const calcUsd = eurVal > 0 ? (eurVal * eurToUsd) : 0;
+        if (priceUsdEl && !window._usdManuallyEdited) {
+            priceUsdEl.value = calcUsd > 0 ? calcUsd.toFixed(2) : '';
+        }
+        if (priceVesEl && !window._vesManuallyEdited) {
+            priceVesEl.value = calcUsd > 0 ? (calcUsd * usdRate).toFixed(2) : '';
+        }
+        window.updatePricePreviews();
+    });
+
+    // Subida de imagen desde disco (archivo descargado) + botón quitar
+    const imgUploadBtn = document.getElementById('product-img-upload-btn');
+    const imgFileInput = document.getElementById('product-img-file');
+    const imgClearBtn = document.getElementById('product-img-clear-btn');
+    if (imgUploadBtn && imgFileInput) {
+        imgUploadBtn.addEventListener('click', () => imgFileInput.click());
+        imgFileInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const rawDataUrl = ev.target?.result;
+                if (!rawDataUrl) return;
+                const imgObj = new Image();
+                imgObj.onload = () => {
+                    try {
+                        const maxDim = 512;
+                        let w = imgObj.width;
+                        let h = imgObj.height;
+                        if (w > maxDim || h > maxDim) {
+                            const ratio = Math.min(maxDim / w, maxDim / h);
+                            w = Math.round(w * ratio);
+                            h = Math.round(h * ratio);
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#FFFFFF';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(imgObj, 0, 0, w, h);
+                        const compressed = canvas.toDataURL('image/jpeg', 0.82);
+                        const urlInp = document.getElementById('product-img');
+                        if (urlInp) urlInp.value = compressed;
+                        window._updateProductImagePreview(compressed);
+                    } catch (err) {
+                        const urlInp = document.getElementById('product-img');
+                        if (urlInp) urlInp.value = rawDataUrl;
+                        window._updateProductImagePreview(rawDataUrl);
+                    }
+                };
+                imgObj.onerror = () => {
+                    const urlInp = document.getElementById('product-img');
+                    if (urlInp) urlInp.value = rawDataUrl;
+                    window._updateProductImagePreview(rawDataUrl);
+                };
+                imgObj.src = rawDataUrl;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+    if (imgClearBtn) {
+        imgClearBtn.addEventListener('click', () => {
+            const urlInp = document.getElementById('product-img');
+            if (urlInp) urlInp.value = '';
+            if (imgFileInput) imgFileInput.value = '';
+            window._updateProductImagePreview('');
+        });
+    }
 
     const _productForm = document.getElementById('product-form');
     if (_productForm) _productForm.addEventListener('submit', (e) => {
         e.preventDefault();
-        if (currentRole !== 'admin') {
-            Swal.fire('Acceso Denegado', 'No tienes permiso para realizar esta acción.', 'error');
+        if (!window.can('inventory.write')) {
+            Swal.fire('Acceso Denegado', 'Tu perfil no tiene permiso para crear o modificar productos.', 'error');
             return;
         }
         const id = document.getElementById('product-id').value;
 
         const name = document.getElementById('product-name').value;
         const category = document.getElementById('product-category').value;
-        const priceVES = parseFloat(document.getElementById('product-price-ves').value) || 0;
-        const priceUSD = parseFloat(document.getElementById('product-price-usd').value) || 0;
-        const priceEUR = parseFloat(document.getElementById('product-price-eur').value) || 0;
+        const _rateUsd = parseFloat(settings.exchangeRate) || 36.50;
+        const _rateEurToUsd = typeof _getEURtoUSDRate === 'function' ? _getEURtoUSDRate() : 1.08;
+        let priceVES = parseFloat(document.getElementById('product-price-ves').value) || 0;
+        let priceUSD = parseFloat(document.getElementById('product-price-usd').value) || 0;
+        let priceEUR = parseFloat(document.getElementById('product-price-eur').value) || 0;
+        if (priceEUR > 0 && priceUSD <= 0) priceUSD = Number((priceEUR * _rateEurToUsd).toFixed(2));
+        if (priceVES > 0 && priceUSD <= 0) priceUSD = Number((priceVES / _rateUsd).toFixed(2));
+        if (priceUSD > 0 && priceVES <= 0) priceVES = Number((priceUSD * _rateUsd).toFixed(2));
+        if (priceUSD > 0 && priceEUR <= 0) priceEUR = Number((priceUSD / _rateEurToUsd).toFixed(2));
         const costPrice = parseFloat(document.getElementById('product-cost-price').value) || 0;
         const stock = parseInt(document.getElementById('product-stock').value) || 0;
         const minStock = parseInt(document.getElementById('product-min-stock').value) || 5;
@@ -3405,7 +3937,7 @@ function initInventory() {
         const description = document.getElementById('product-description').value;
         const barcode = document.getElementById('product-barcode').value;
 
-        if (!name || !category || (priceVES <= 0 && priceUSD <= 0)) {
+        if (!name || !category || (priceVES <= 0 && priceUSD <= 0 && priceEUR <= 0)) {
             Swal.fire('Error', 'Nombre, categoría y al menos un precio son obligatorios.', 'error');
             return;
         }
@@ -3457,14 +3989,7 @@ function initInventory() {
     });
 
     document.getElementById('product-img')?.addEventListener('input', (e) => {
-        const preview = document.getElementById('product-img-preview');
-        if (!preview) return;
-        if (e.target.value) {
-            preview.src = e.target.value;
-            preview.classList.remove('hidden');
-        } else {
-            preview.src = 'https://via.placeholder.com/150?text=No+Image';
-        }
+        window._updateProductImagePreview(e.target.value);
     });
 
     const productFlavorsEl = document.getElementById('product-flavors');
@@ -3636,7 +4161,7 @@ function renderInventory() {
         tr.className = "hover:bg-slate-50 transition-colors group border-b border-slate-100";
         tr.innerHTML = `
             <td class="py-3 px-4">
-                <img src="${p.img || 'https://via.placeholder.com/50?text=No+Image'}" alt="${p.name}" class="w-10 h-10 object-cover rounded-md">
+                <img src="${p.img || 'icon.ico'}" onerror="this.src='icon.ico'" alt="${p.name}" class="w-10 h-10 object-cover rounded-md">
             </td>
             <td class="py-3 px-4">
                 <div class="font-bold text-slate-800">${p.name}</div>
@@ -3656,12 +4181,12 @@ function renderInventory() {
                 </span>
             </td>
             <td class="py-3 px-4 text-center">
-                ${currentRole === 'admin' ? `
+                ${(window.can('inventory.write') || window.can('inventory.delete')) ? `
                 <div class="flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100">
-                    <button onclick="editProduct('${p.id}')" class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center"><i class="fas fa-edit"></i></button>
-                    <button onclick="deleteProduct('${p.id}')" class="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center"><i class="fas fa-trash-alt"></i></button>
+                    ${window.can('inventory.write') ? `<button onclick="editProduct('${p.id}')" class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center" title="Editar"><i class="fas fa-edit"></i></button>` : ''}
+                    ${window.can('inventory.delete') ? `<button onclick="deleteProduct('${p.id}')" class="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center" title="Eliminar"><i class="fas fa-trash-alt"></i></button>` : ''}
                 </div>
-                ` : '<span class="text-[10px] text-slate-300 font-bold uppercase tracking-tighter">SÓLO ADMIN</span>'}
+                ` : '<span class="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">SOLO LECTURA</span>'}
             </td>
         `;
 
@@ -3696,20 +4221,33 @@ window.editProduct = (id) => {
     const badge = document.getElementById('product-code-badge');
     if (badge) badge.textContent = p.barcode || (p.id ? `ID: ${p.id.slice(-6).toUpperCase()}` : 'ARTÍCULO');
 
-    window.switchProductModalTab('general');
+    window._vesManuallyEdited = false;
+    window._usdManuallyEdited = false;
+
+    const advFlags = [];
+    if (parseFloat(p.costPrice) > 0) advFlags.push(`Costo ${parseFloat(p.costPrice).toFixed(2)}`);
+    if ((p.variants && p.variants.length > 0) || (p.flavors && p.flavors.length > 0)) {
+        const cnt = (p.variants && p.variants.length) || p.flavors.length;
+        advFlags.push(`${cnt} variante(s)`);
+    }
+    if (p.expiryDate) advFlags.push(`Vence ${p.expiryDate}`);
+    const summaryChip = document.getElementById('prod-advanced-summary-chip');
+    if (summaryChip) {
+        summaryChip.textContent = advFlags.length > 0
+            ? `Este producto usa: ${advFlags.join(' · ')}`
+            : 'Solo necesitas Nombre, Categoría, Precio (USD, Bs o EUR) y Stock.';
+    }
+
+    const savedMode = localStorage.getItem('freshpos_product_modal_mode') || 'simple';
+    window.setProductModalMode(savedMode, false);
+    window.switchProductModalTab('precios');
+    if (savedMode === 'simple') window.setProductModalMode('simple', false);
+
     window.updatePricePreviews();
     window.calculateProductMargin('cost');
-    
-    // Preview image with safeguard
-    const preview = document.getElementById('product-img-preview');
-    if (preview) {
-        if (p.img) {
-            preview.src = p.img;
-            preview.classList.remove('hidden');
-        } else {
-            preview.classList.add('hidden');
-        }
-    }
+    window._updateProductImagePreview(p.img || '');
+    const fileInpEdit = document.getElementById('product-img-file');
+    if (fileInpEdit) fileInpEdit.value = '';
     
     // Handle flavors and variants matrix
     if (p.variants && Array.isArray(p.variants) && p.variants.length > 0) {
@@ -3839,8 +4377,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 window.deleteProduct = (id) => {
-    if (currentRole !== 'admin') {
-        Swal.fire('Acceso Denegado', 'No tienes permiso para realizar esta acción.', 'error');
+    if (!window.can('inventory.delete')) {
+        Swal.fire('Acceso Denegado', 'Tu perfil no tiene permiso para eliminar productos.', 'error');
         return;
     }
     Swal.fire({ 
@@ -4029,8 +4567,8 @@ window.printInventoryReport = async function() {
 };
 
 window.clearAllProducts = () => {
-    if (currentRole !== 'admin') {
-        Swal.fire('Acceso Denegado', 'No tienes permiso para realizar esta acción.', 'error');
+    if (!window.can('inventory.clear_all')) {
+        Swal.fire('Acceso Denegado', 'Solo el Dueño puede vaciar el inventario completo.', 'error');
         return;
     }
     Swal.fire({ 
@@ -4221,8 +4759,8 @@ window.editClient = (id) => {
 };
 
 window.deleteClient = (id) => {
-    if (currentRole !== 'admin') {
-        Swal.fire('Acceso Denegado', 'No tienes permiso para realizar esta acción.', 'error');
+    if (!window.can('clients.delete')) {
+        Swal.fire('Acceso Denegado', 'Tu perfil no tiene permiso para eliminar contactos.', 'error');
         return;
     }
     Swal.fire({ title: '¿Eliminar?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#ef4444', confirmButtonText: 'Eliminar' }).then((res) => {
@@ -4237,7 +4775,53 @@ window.deleteClient = (id) => {
 // ==========================================
 // CART & CHECKOUT LOGIC
 // ==========================================
-function addToCart(product) {
+function _addVariantToCart(product, variants, flavor) {
+    const cartId = `${product.id}-${flavor}`;
+    const existingIndex = cart.findIndex(item => item.id === cartId);
+
+    const parentQtyInCart = cart.filter(i => i.parentId === product.id || i.id === product.id).reduce((sum, i) => sum + i.qty, 0);
+    const currentVariant = variants.find(x => x.name === flavor);
+    const flavorQtyInCart = cart.filter(i => i.id === cartId).reduce((sum, i) => sum + i.qty, 0);
+
+    if (parentQtyInCart >= product.stock) {
+        Swal.fire({ title: 'Stock Insuficiente', text: `Solo hay ${product.stock} unidades de ${product.name} en total.`, icon: 'warning', toast: true, position: 'top-end', showConfirmButton: false, timer: 3000 });
+        return false;
+    }
+
+    if (currentVariant && currentVariant.stock !== undefined && flavorQtyInCart >= currentVariant.stock) {
+        Swal.fire({ title: 'Stock de Sabor Agotado', text: `Solo quedan ${currentVariant.stock} unidades del sabor ${flavor}.`, icon: 'warning', toast: true, position: 'top-end', showConfirmButton: false, timer: 3000 });
+        return false;
+    }
+
+    if (existingIndex > -1) {
+        cart[existingIndex].qty += 1;
+    } else {
+        const priceVES = product.priceVES || (product.price * settings.exchangeRate) || 0;
+        const priceUSD = product.priceUSD || product.price || 0;
+        const cartItem = {
+            ...product,
+            id: cartId,
+            parentId: product.id,
+            flavor: flavor,
+            name: `${product.name} (${flavor})`,
+            qty: 1,
+            priceVES,
+            priceUSD
+        };
+
+        if (cartItem.promoPriceVES && cartItem.promoPriceVES > 0) {
+            cartItem.originalPriceVES = priceVES;
+            cartItem.originalPriceUSD = priceUSD;
+            cartItem.priceVES = cartItem.promoPriceVES;
+            cartItem.priceUSD = cartItem.promoPrice || priceUSD;
+        }
+        cart.push(cartItem);
+    }
+    updateCartUI();
+    return true;
+}
+
+function addToCart(product, preselectedFlavor = null) {
     if (product.stock <= 0) {
         Swal.fire({ title: 'Agotado', text: `El producto ${product.name} está sin existencia.`, icon: 'warning', toast: true, position: 'top-end', timer: 2000, showConfirmButton: false });
         return;
@@ -4251,75 +4835,56 @@ function addToCart(product) {
             : [];
 
     if (variants.length > 0) {
-        const inputOptions = {};
-        variants.forEach(v => {
+        if (preselectedFlavor) {
+            const matchedVar = variants.find(v => v.name.toLowerCase() === String(preselectedFlavor).toLowerCase());
+            if (matchedVar) {
+                _addVariantToCart(product, variants, matchedVar.name);
+                return;
+            }
+        }
+
+        const safeEscape = (str) => String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const buttonsHtml = variants.map((v, idx) => {
             const vStock = (v.stock !== undefined && v.stock !== null) ? v.stock : product.stock;
-            inputOptions[v.name] = vStock <= 0 ? `🚫 ${v.name} (Agotado)` : `🍹 ${v.name} (${vStock} disp.)`;
-        });
+            const disabled = vStock <= 0;
+            const inCartVar = cart.filter(i => i.id === `${product.id}-${v.name}`).reduce((s, i) => s + i.qty, 0);
+            return `
+                <button type="button" data-variant-idx="${idx}" ${disabled ? 'disabled' : ''}
+                    class="variant-quick-btn p-3 rounded-[4px] border text-left transition-colors ${disabled ? 'border-[#EAE7DF] bg-[#F7F6F2] opacity-50 cursor-not-allowed' : 'border-[#DFDDD4] bg-white hover:border-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer'}">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold text-[#141413] truncate">${safeEscape(v.name)}</span>
+                        ${inCartVar > 0 ? `<span class="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#1D4ED8] text-white rounded-[2px]">×${inCartVar}</span>` : ''}
+                    </div>
+                    <span class="font-mono text-[10px] font-semibold ${disabled ? 'text-rose-600' : 'text-[#6B6860]'} block mt-1">
+                        ${disabled ? 'Agotado' : `${vStock} disp.`}
+                    </span>
+                </button>
+            `;
+        }).join('');
 
         Swal.fire({
-            title: product.name,
-            text: 'Selecciona el sabor / variante:',
-            input: 'select',
-            inputOptions,
-            inputPlaceholder: 'Elige un sabor...',
+            title: `<div class="text-left text-base font-extrabold text-[#141413]">${safeEscape(product.name)}</div>`,
+            html: `
+                <div class="text-left">
+                    <p class="font-mono text-[10px] font-bold text-[#6B6860] uppercase tracking-wider mb-3">Elige variante / sabor (1 clic):</p>
+                    <div class="grid grid-cols-2 gap-2 max-h-72 overflow-y-auto">${buttonsHtml}</div>
+                </div>
+            `,
+            showConfirmButton: false,
             showCancelButton: true,
             cancelButtonText: 'Cancelar',
-            confirmButtonText: 'Añadir al Carrito',
-            confirmButtonColor: '#4f46e5',
-            inputValidator: (value) => { 
-                if (!value) return '¡Elige un sabor para continuar!';
-                const chosenVar = variants.find(x => x.name === value);
-                if (chosenVar && chosenVar.stock <= 0) {
-                    return `El sabor "${value}" está agotado.`;
-                }
-            }
-        }).then(result => {
-            if (result.isConfirmed && result.value) {
-                const flavor = result.value;
-                const cartId = `${product.id}-${flavor}`;
-                const existingIndex = cart.findIndex(item => item.id === cartId);
-
-                // Contar unidades ya en carrito del mismo producto padre y del mismo sabor
-                const parentQtyInCart = cart.filter(i => i.parentId === product.id).reduce((sum, i) => sum + i.qty, 0);
-                const currentVariant = variants.find(x => x.name === flavor);
-                const flavorQtyInCart = cart.filter(i => i.id === cartId).reduce((sum, i) => sum + i.qty, 0);
-
-                if (parentQtyInCart >= product.stock) {
-                    Swal.fire({ title: 'Stock Insuficiente', text: `Solo hay ${product.stock} unidades de ${product.name} en total.`, icon: 'warning', toast: true, position: 'top-end', showConfirmButton: false, timer: 3000 });
-                    return;
-                }
-
-                if (currentVariant && currentVariant.stock !== undefined && flavorQtyInCart >= currentVariant.stock) {
-                    Swal.fire({ title: 'Stock de Sabor Agotado', text: `Solo quedan ${currentVariant.stock} unidades del sabor ${flavor}.`, icon: 'warning', toast: true, position: 'top-end', showConfirmButton: false, timer: 3000 });
-                    return;
-                }
-
-                if (existingIndex > -1) {
-                    cart[existingIndex].qty += 1;
-                } else {
-                    const priceVES = product.priceVES || (product.price * settings.exchangeRate) || 0;
-                    const priceUSD = product.priceUSD || product.price || 0;
-                    const cartItem = { 
-                        ...product, 
-                        id: cartId, 
-                        parentId: product.id, 
-                        flavor: flavor,
-                        name: `${product.name} (${flavor})`, 
-                        qty: 1, 
-                        priceVES, 
-                        priceUSD 
-                    };
-                    
-                    if (cartItem.promoPriceVES && cartItem.promoPriceVES > 0) {
-                        cartItem.originalPriceVES = priceVES;
-                        cartItem.originalPriceUSD = priceUSD;
-                        cartItem.priceVES = cartItem.promoPriceVES;
-                        cartItem.priceUSD = cartItem.promoPrice || priceUSD;
-                    }
-                    cart.push(cartItem);
-                }
-                updateCartUI();
+            width: '440px',
+            didOpen: (popup) => {
+                popup.querySelectorAll('.variant-quick-btn:not([disabled])').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const idx = parseInt(btn.getAttribute('data-variant-idx'), 10);
+                        const chosen = variants[idx];
+                        if (chosen) {
+                            _addVariantToCart(product, variants, chosen.name);
+                        }
+                        Swal.close();
+                    });
+                });
             }
         });
         return;
@@ -4354,7 +4919,6 @@ function updateCartQty(id, delta) {
     if (index === -1) return;
 
     const cartItem = cart[index];
-    // Si es una variante con sabor, buscar el producto padre para verificar el stock total
     const parentId = cartItem.parentId || id;
     const prodRef = products.find(p => p.id === parentId);
     if (!prodRef) return;
@@ -4364,7 +4928,15 @@ function updateCartQty(id, delta) {
     if (newQty <= 0) {
         cart.splice(index, 1);
     } else {
-        // Calcular cuántas unidades del producto padre ya están en carrito (todas las variantes)
+        // Validar stock por variante específica si aplica
+        if (cartItem.flavor && Array.isArray(prodRef.variants)) {
+            const vObj = prodRef.variants.find(v => v.name === cartItem.flavor);
+            if (vObj && vObj.stock !== undefined && newQty > vObj.stock) {
+                Swal.fire({ title: 'Stock de Sabor Agotado', text: `Solo quedan ${vObj.stock} unidades de ${cartItem.flavor}.`, icon: 'warning', toast: true, position: 'top-end', showConfirmButton: false, timer: 2500 });
+                return;
+            }
+        }
+
         const otherFlavorsQty = cart
             .filter(i => (i.parentId || i.id) === parentId && i.id !== id)
             .reduce((sum, i) => sum + i.qty, 0);
@@ -4394,15 +4966,24 @@ function setCartItemQty(id, qtyValue) {
     const prodRef = products.find(p => p.id === parentId);
 
     if (prodRef) {
+        let maxAllowed = prodRef.stock;
         const otherFlavorsQty = cart
             .filter(i => (i.parentId || i.id) === parentId && i.id !== id)
             .reduce((sum, i) => sum + i.qty, 0);
+        maxAllowed = Math.max(0, prodRef.stock - otherFlavorsQty);
 
-        if (newQty + otherFlavorsQty > prodRef.stock) {
-            newQty = Math.max(1, prodRef.stock - otherFlavorsQty);
+        if (cartItem.flavor && Array.isArray(prodRef.variants)) {
+            const vObj = prodRef.variants.find(v => v.name === cartItem.flavor);
+            if (vObj && vObj.stock !== undefined) {
+                maxAllowed = Math.min(maxAllowed, vObj.stock);
+            }
+        }
+
+        if (newQty > maxAllowed) {
+            newQty = Math.max(1, maxAllowed);
             Swal.fire({
                 title: 'Stock Limitado',
-                text: `Se ajustó a ${newQty} unidades (máximo disponible en stock: ${prodRef.stock}).`,
+                text: `Se ajustó a ${newQty} unidades (máximo disponible: ${maxAllowed}).`,
                 icon: 'warning',
                 toast: true,
                 position: 'top-end',
@@ -4419,61 +5000,217 @@ window.setCartItemQty = setCartItemQty;
 
 function clearCartConfirm() {
     if (cart.length === 0) return;
-    cart = []; updateCartUI();
+    const totalUnits = cart.reduce((sum, i) => sum + (Number(i.qty) || 0), 0);
+    if (totalUnits <= 1 && cart.length <= 1) {
+        cart = [];
+        updateCartUI();
+        return;
+    }
+    Swal.fire({
+        title: '¿Vaciar orden actual?',
+        text: `Se quitarán ${cart.length} producto(s) (${totalUnits} uds.) del carrito.`,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Sí, vaciar',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#E11D48',
+        reverseButtons: true
+    }).then((res) => {
+        if (res.isConfirmed) {
+            cart = [];
+            updateCartUI();
+        }
+    });
 }
+window.clearCart = clearCartConfirm;
+
+// --- ÓRDENES EN ESPERA (HOLD / PARK SALE) ---
+const HELD_ORDERS_KEY = 'freshpos_held_orders';
+function _getHeldOrders() {
+    try {
+        const list = JSON.parse(localStorage.getItem(HELD_ORDERS_KEY) || '[]');
+        return Array.isArray(list) ? list : [];
+    } catch (e) {
+        return [];
+    }
+}
+function _saveHeldOrders(list) {
+    try {
+        localStorage.setItem(HELD_ORDERS_KEY, JSON.stringify(list || []));
+    } catch (e) {}
+    window.updateHeldOrdersBadge();
+}
+window.updateHeldOrdersBadge = () => {
+    const badge = document.getElementById('held-orders-badge');
+    if (!badge) return;
+    const count = _getHeldOrders().length;
+    badge.textContent = String(count);
+    badge.classList.toggle('hidden', count === 0);
+};
+window.holdCurrentOrder = () => {
+    if (!cart || cart.length === 0) return;
+    const clientName = document.getElementById('pos-client-name')?.value || 'Cliente Genérico';
+    const clientId = document.getElementById('pos-client-id')?.value || '';
+    const clientDoc = document.getElementById('pos-client-document')?.value || '';
+    const clientPhone = document.getElementById('pos-client-phone')?.value || '';
+    const totalUSD = cart.reduce((s, i) => s + ((Number(i.priceUSD) || 0) * (Number(i.qty) || 0)), 0);
+    const totalVES = cart.reduce((s, i) => s + ((Number(i.priceVES) || 0) * (Number(i.qty) || 0)), 0);
+    const held = _getHeldOrders();
+    held.unshift({
+        id: 'hold_' + Date.now(),
+        savedAt: new Date().toISOString(),
+        client: { id: clientId, name: clientName, document: clientDoc, phone: clientPhone },
+        items: JSON.parse(JSON.stringify(cart)),
+        totalUSD,
+        totalVES
+    });
+    _saveHeldOrders(held.slice(0, 15));
+    cart = [];
+    if (typeof window.clearPOSClientSearch === 'function') window.clearPOSClientSearch();
+    updateCartUI();
+    Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: 'Orden guardada en espera', showConfirmButton: false, timer: 1800 });
+};
+window.restoreHeldOrder = (index) => {
+    const held = _getHeldOrders();
+    const order = held[index];
+    if (!order) return;
+    if (cart && cart.length > 0) {
+        window.holdCurrentOrder();
+    }
+    const refreshedHeld = _getHeldOrders();
+    const idx = refreshedHeld.findIndex(o => o.id === order.id);
+    if (idx > -1) refreshedHeld.splice(idx, 1);
+    _saveHeldOrders(refreshedHeld);
+
+    cart = Array.isArray(order.items) ? order.items : [];
+    if (order.client && order.client.name && order.client.name !== 'Cliente Genérico') {
+        const searchEl = document.getElementById('pos-client-search');
+        const idEl = document.getElementById('pos-client-id');
+        const docEl = document.getElementById('pos-client-document');
+        const nameEl = document.getElementById('pos-client-name');
+        const phoneEl = document.getElementById('pos-client-phone');
+        const clearBtn = document.getElementById('clear-pos-client-btn');
+        if (searchEl) searchEl.value = order.client.name;
+        if (idEl) idEl.value = order.client.id || '';
+        if (docEl) docEl.value = order.client.document || '';
+        if (nameEl) nameEl.value = order.client.name;
+        if (phoneEl) phoneEl.value = order.client.phone || '';
+        if (clearBtn) clearBtn.classList.remove('hidden');
+    }
+    updateCartUI();
+    Swal.close();
+};
+window.deleteHeldOrder = (index) => {
+    const held = _getHeldOrders();
+    held.splice(index, 1);
+    _saveHeldOrders(held);
+    Swal.close();
+    if (_getHeldOrders().length > 0) window.handleHoldCartClick(true);
+};
+window.handleHoldCartClick = (forceList = false) => {
+    const held = _getHeldOrders();
+    if (!forceList && cart && cart.length > 0 && held.length === 0) {
+        window.holdCurrentOrder();
+        return;
+    }
+    const listHtml = held.length === 0
+        ? '<p class="text-xs text-[#6B6860] py-4 text-center">No hay órdenes en espera.</p>'
+        : held.map((o, idx) => {
+            const qty = (o.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
+            const hora = o.savedAt ? new Date(o.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+            return `
+                <div class="flex items-center justify-between gap-2 p-2.5 border border-[#DFDDD4] bg-[#FBFBF9] rounded-[4px]">
+                    <div class="text-left min-w-0">
+                        <p class="text-xs font-extrabold text-[#141413] truncate">${o.client?.name || 'Cliente Genérico'} · ${hora}</p>
+                        <p class="font-mono text-[11px] text-[#57554F]">${qty} uds. · ${formatVES(o.totalVES || 0)} (${formatUSD(o.totalUSD || 0)})</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="window.restoreHeldOrder(${idx})" class="px-2.5 py-1.5 bg-[#141413] hover:bg-[#1D4ED8] text-white text-[10px] font-bold uppercase rounded-[3px] cursor-pointer">Retomar</button>
+                        <button type="button" onclick="window.deleteHeldOrder(${idx})" class="px-2 py-1.5 border border-[#DFDDD4] text-[#6B6860] hover:text-rose-600 text-[10px] rounded-[3px] cursor-pointer" title="Descartar"><i class="fas fa-times"></i></button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+    Swal.fire({
+        title: '<div class="text-left text-base font-extrabold text-[#141413]">Órdenes en Espera</div>',
+        html: `
+            <div class="space-y-3 text-left">
+                ${cart && cart.length > 0 ? `<button type="button" onclick="Swal.close(); window.holdCurrentOrder();" class="w-full py-2.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-bold text-xs uppercase tracking-wider rounded-[4px] cursor-pointer"><i class="fas fa-pause mr-1.5"></i> Pausar orden actual y dejar en espera</button>` : ''}
+                <div class="space-y-2 max-h-64 overflow-y-auto">${listHtml}</div>
+            </div>
+        `,
+        showConfirmButton: false,
+        showCloseButton: true,
+        width: '460px'
+    });
+};
 
 function updateCartUI() {
     const list = document.getElementById('cart-items');
     const totUSD = document.getElementById('cart-total');
     const totVES = document.getElementById('cart-total-ves');
+    const subUSD = document.getElementById('cart-subtotal');
+    const countBadge = document.getElementById('cart-items-count-badge');
     const checkoutBtn = document.getElementById('show-checkout-btn');
 
     if (cart.length === 0) {
-        list.innerHTML = `<div class="py-10 text-center text-slate-400">Carrito vacío</div>`;
-        totUSD.textContent = '$0.00';
-        totVES.textContent = 'Bs 0.00';
+        if (list) list.innerHTML = `<div class="py-12 text-center text-[#8E8B82] text-xs font-semibold">Carrito vacío · Toca un producto o busca arriba</div>`;
+        if (subUSD) subUSD.textContent = '$0.00';
+        if (totUSD) totUSD.textContent = '$0.00';
+        if (totVES) totVES.textContent = 'Bs 0.00';
         const totEUR = document.getElementById('cart-total-eur');
         if (totEUR) totEUR.textContent = '€ 0.00';
-        
-        checkoutBtn.disabled = true;
-        checkoutBtn.dataset.totalUsd = "0.00";
-        checkoutBtn.dataset.totalVes = "0.00";
-        checkoutBtn.dataset.totalEur = "0.00";
+        if (countBadge) countBadge.textContent = '0 uds.';
+
+        if (checkoutBtn) {
+            checkoutBtn.disabled = true;
+            checkoutBtn.dataset.totalUsd = "0.00";
+            checkoutBtn.dataset.totalVes = "0.00";
+            checkoutBtn.dataset.totalEur = "0.00";
+        }
+        if (typeof window.syncProductCardBadges === 'function') window.syncProductCardBadges();
+        if (typeof window.updateHeldOrdersBadge === 'function') window.updateHeldOrdersBadge();
         return;
     }
 
     list.innerHTML = '';
     let subtotalUSD = 0;
     let subtotalVES = 0;
+    let totalUnits = 0;
 
     cart.forEach(item => {
-        // Robustez en precios: usar 0 si falta cualquier dato
         const itemPriceVES = item.priceVES || 0;
         const itemPriceUSD = item.priceUSD || 0;
+        const qty = Number(item.qty) || 0;
+        const lineVES = itemPriceVES * qty;
+        const lineUSD = itemPriceUSD * qty;
 
-        subtotalUSD += (itemPriceUSD * item.qty);
-        subtotalVES += (itemPriceVES * item.qty);
+        subtotalUSD += lineUSD;
+        subtotalVES += lineVES;
+        totalUnits += qty;
 
         const li = document.createElement('div');
-        li.className = 'bg-white dark:bg-slate-800 rounded-xl shadow-sm p-3 mb-3 border border-slate-100 dark:border-slate-700 flex items-center cart-item-enter';
+        li.className = 'bg-white dark:bg-[#1C1C1A] rounded-[4px] p-2.5 mb-2 border border-[#DFDDD4] dark:border-[#2E2E2B] flex items-center cart-item-enter';
         li.innerHTML = `
-            <div class="w-12 h-12 rounded-lg bg-slate-100 dark:bg-slate-700 overflow-hidden flex-shrink-0"><img src="${item.img || 'icon.ico'}" class="w-full h-full object-cover" onerror="this.src='icon.ico'"></div>
-            <div class="ml-3 flex-1 min-w-0">
-                <h5 class="text-sm font-bold text-slate-800 dark:text-slate-100 line-clamp-1">${item.name}</h5>
-                <div class="text-brand-600 dark:text-brand-400 font-black text-sm">
-                    ${formatVES(itemPriceVES)} 
-                    <span class="text-[10px] text-slate-400 ml-1">Ref: ${formatUSD(itemPriceUSD)}</span>
+            <div class="w-10 h-10 rounded-[3px] bg-[#F2F0EA] dark:bg-[#141413] overflow-hidden flex-shrink-0"><img src="${item.img || 'icon.ico'}" class="w-full h-full object-cover" onerror="this.src='icon.ico'"></div>
+            <div class="ml-2.5 flex-1 min-w-0">
+                <h5 class="text-xs font-extrabold text-[#141413] dark:text-[#F5F4F0] line-clamp-1">${item.name}</h5>
+                <div class="font-mono font-extrabold text-xs text-[#1D4ED8] dark:text-[#60A5FA] mt-0.5">
+                    ${formatVES(lineVES)}
+                    <span class="text-[10px] text-[#6B6860] font-semibold ml-1">${formatUSD(lineUSD)}</span>
                 </div>
+                <div class="font-mono text-[10px] text-[#8E8B82]">c/u ${formatVES(itemPriceVES)} (${formatUSD(itemPriceUSD)})</div>
             </div>
-            <div class="flex items-center ml-2 bg-slate-50 dark:bg-slate-900 rounded-xl p-1 border border-slate-200 dark:border-slate-700 shadow-inner">
-                <button type="button" onclick="updateCartQty('${item.id}', -1)" class="w-7 h-7 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-colors" title="Restar 1"><i class="fas ${item.qty <= 1 ? 'fa-trash-alt text-rose-500' : 'fa-minus'} text-xs"></i></button>
+            <div class="flex items-center ml-2 bg-[#F7F6F2] dark:bg-[#141413] rounded-[3px] p-0.5 border border-[#DFDDD4] dark:border-[#2E2E2B] shrink-0">
+                <button type="button" onclick="updateCartQty('${item.id}', -1)" class="w-7 h-7 flex items-center justify-center text-[#57554F] hover:text-[#141413] dark:hover:text-white hover:bg-white dark:hover:bg-[#262623] rounded-[2px] transition-colors cursor-pointer" title="Restar 1"><i class="fas ${item.qty <= 1 ? 'fa-trash-alt text-rose-600' : 'fa-minus'} text-[11px]"></i></button>
                 <input type="number" step="any" min="0" value="${item.qty}"
                     onchange="setCartItemQty('${item.id}', this.value)"
                     onfocus="this.select()"
                     onkeydown="if(event.key==='Enter'){ this.blur(); }"
-                    class="w-12 text-center text-sm font-black text-slate-800 dark:text-slate-100 bg-transparent hover:bg-white dark:hover:bg-slate-850 focus:bg-white dark:focus:bg-slate-800 border border-transparent focus:border-brand-500 rounded outline-none transition-all cursor-text py-0.5"
-                    title="Escribe cualquier cantidad directamente con el teclado">
-                <button type="button" onclick="updateCartQty('${item.id}', 1)" class="w-7 h-7 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-colors" title="Sumar 1"><i class="fas fa-plus text-xs"></i></button>
+                    class="w-10 text-center text-xs font-mono font-extrabold text-[#141413] dark:text-[#F5F4F0] bg-transparent focus:bg-white dark:focus:bg-[#262623] border border-transparent focus:border-[#1D4ED8] rounded-[2px] outline-none transition-all cursor-text py-0.5"
+                    title="Escribe la cantidad con el teclado">
+                <button type="button" onclick="updateCartQty('${item.id}', 1)" class="w-7 h-7 flex items-center justify-center text-[#57554F] hover:text-[#141413] dark:hover:text-white hover:bg-white dark:hover:bg-[#262623] rounded-[2px] transition-colors cursor-pointer" title="Sumar 1"><i class="fas fa-plus text-[11px]"></i></button>
             </div>
         `;
         list.appendChild(li);
@@ -4481,23 +5218,26 @@ function updateCartUI() {
 
     const totalUSD = subtotalUSD || 0;
     const totalBs = subtotalVES || 0;
-    
-    // CÁLCULO DE EUR POR PROPORCIÓN DIRECTA CON USD
-    // Esto evita que tasas de Bolívares mal configuradas arruinen el monto de Euros.
-    // Si la tasa de Euro es 510 y la de Dólar 480, el Euro es USD * 0.94
     const eurToUsd = _getEURtoUSDRate();
     const totalEur = totalUSD / eurToUsd;
 
-    totUSD.textContent = formatUSD(totalUSD);
-    totVES.textContent = formatVES(totalBs);
-    
+    if (subUSD) subUSD.textContent = formatUSD(subtotalUSD);
+    if (totUSD) totUSD.textContent = formatUSD(totalUSD);
+    if (totVES) totVES.textContent = formatVES(totalBs);
+    if (countBadge) countBadge.textContent = totalUnits === 1 ? '1 ud.' : `${Number.isInteger(totalUnits) ? totalUnits : totalUnits.toFixed(1)} uds.`;
+
     const totEUR = document.getElementById('cart-total-eur');
     if (totEUR) totEUR.textContent = formatEUR(totalEur);
 
-    checkoutBtn.disabled = false;
-    checkoutBtn.dataset.totalUsd = (totalUSD || 0).toFixed(2);
-    checkoutBtn.dataset.totalVes = (totalBs || 0).toFixed(2);
-    checkoutBtn.dataset.totalEur = (totalEur || 0).toFixed(2);
+    if (checkoutBtn) {
+        checkoutBtn.disabled = false;
+        checkoutBtn.dataset.totalUsd = (totalUSD || 0).toFixed(2);
+        checkoutBtn.dataset.totalVes = (totalBs || 0).toFixed(2);
+        checkoutBtn.dataset.totalEur = (totalEur || 0).toFixed(2);
+    }
+
+    if (typeof window.syncProductCardBadges === 'function') window.syncProductCardBadges();
+    if (typeof window.updateHeldOrdersBadge === 'function') window.updateHeldOrdersBadge();
 
     // Broadcast live state to cloud
     if (typeof cloudSyncPushLiveState === 'function') cloudSyncPushLiveState();
@@ -4529,8 +5269,78 @@ function initCheckout() {
             const eurDisplay = document.getElementById('checkout-total-eur-display');
             if (eurDisplay) eurDisplay.textContent = formatEUR(totalEur);
 
+            // Poblar tasa de cambio real
+            const rateEl = document.getElementById('checkout-bcv-rate');
+            if (rateEl) {
+                const r = (settings && settings.exchangeRate > 0) ? settings.exchangeRate : 1;
+                rateEl.textContent = formatVES(r);
+            }
+
+            // Poblar y sincronizar selector de cliente dentro del Terminal
+            if (typeof window.syncCheckoutClientDisplay === 'function') {
+                window.syncCheckoutClientDisplay();
+            } else {
+                const clientDisp = document.getElementById('checkout-customer-name-display');
+                if (clientDisp) {
+                    const clientNameInput = document.getElementById('pos-client-name')?.value.trim();
+                    const searchVal = document.getElementById('pos-client-search')?.value.trim();
+                    const clientId = document.getElementById('pos-client-id')?.value;
+                    const client = (typeof clients !== 'undefined' && Array.isArray(clients)) ? clients.find(c => c.id === clientId) : null;
+                    clientDisp.textContent = client?.name || clientNameInput || searchVal || 'Consumidor Final';
+                }
+            }
+            const chkClientSearch = document.getElementById('checkout-client-search');
+            const chkClientRes = document.getElementById('checkout-client-results');
+            const chkClientHint = document.getElementById('checkout-client-hint');
+            if (chkClientSearch) chkClientSearch.value = '';
+            if (chkClientRes) chkClientRes.classList.add('hidden');
+            if (chkClientHint) chkClientHint.classList.add('hidden');
+
+            // Poblar artículos y conteo del carrito en el modal
+            const countEl = document.getElementById('checkout-items-count');
+            if (countEl) {
+                const totalCount = cart.reduce((s, i) => s + (parseFloat(i.qty) || 1), 0);
+                countEl.textContent = totalCount;
+            }
+            const previewEl = document.getElementById('checkout-cart-items-preview');
+            if (previewEl) {
+                if (!cart || cart.length === 0) {
+                    previewEl.innerHTML = '<div class="text-[11px] text-slate-500 italic py-1">Sin productos en carrito</div>';
+                } else {
+                    previewEl.innerHTML = cart.map(item => `
+                        <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/60 last:border-b-0">
+                            <div class="flex items-center gap-2 truncate pr-2">
+                                <span class="font-bold text-emerald-400 font-mono">${item.qty}x</span>
+                                <span class="text-slate-300 truncate">${item.name}</span>
+                            </div>
+                            <span class="font-mono font-bold text-white shrink-0">$${((item.priceUSD || 0) * item.qty).toFixed(2)}</span>
+                        </div>
+                    `).join('');
+                }
+            }
+
+            // Limpiar campos y errores previos al abrir el modal
             const obsEl = document.getElementById('checkout-observations');
             if (obsEl) obsEl.value = '';
+            ['pm-ref', 'pm-id', 'pm-phone'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            const pmHintReset = document.getElementById('pm-validation-hint');
+            if (pmHintReset) {
+                pmHintReset.textContent = '';
+                pmHintReset.classList.add('hidden');
+            }
+            window._isProcessingPayment = false;
+            window.pendingStatus = null;
+
+            // Colapsar drawers opcionales; artículos abiertos solo si <= 4 ítems
+            if (typeof window.setCheckoutDrawerState === 'function') {
+                window.setCheckoutDrawerState('pm-payer-drawer', false, document.getElementById('toggle-pm-payer-btn'));
+                window.setCheckoutDrawerState('checkout-note-drawer', false, document.getElementById('toggle-note-drawer-btn'));
+                window.setCheckoutDrawerState('checkout-mixed-drawer', false, document.getElementById('toggle-mixed-drawer-btn'));
+                window.setCheckoutDrawerState('checkout-items-drawer', (cart && cart.length <= 4), document.getElementById('checkout-items-toggle'));
+            }
 
             // Limpiar pagos múltiples previos
             window.mixedPayments = [];
@@ -4542,6 +5352,7 @@ function initCheckout() {
             if (defaultMethodBtn) defaultMethodBtn.click();
 
             const modalContent = document.getElementById('checkout-modal-content');
+            modal.classList.remove('hidden');
             modal.classList.add('modal-open');
             setTimeout(() => { 
                 modal.classList.add('modal-fade-in'); 
@@ -4557,6 +5368,204 @@ function initCheckout() {
         });
     }
 
+    // Helpers de Desplegables (Drawers) en Terminal de Cobro
+    window.setCheckoutDrawerState = function(drawerId, open, btnEl) {
+        const drawer = document.getElementById(drawerId);
+        if (!drawer) return;
+        drawer.classList.toggle('hidden', !open);
+        if (btnEl) {
+            const chev = btnEl.querySelector('.drawer-chevron');
+            if (chev) {
+                if (drawerId === 'pm-payer-drawer') {
+                    chev.classList.toggle('rotate-90', !!open);
+                } else {
+                    chev.classList.toggle('rotate-180', !!open);
+                }
+            }
+        }
+    };
+
+    window.toggleCheckoutDrawer = function(drawerId, btnEl) {
+        const drawer = document.getElementById(drawerId);
+        if (!drawer) return;
+        const willOpen = drawer.classList.contains('hidden');
+        window.setCheckoutDrawerState(drawerId, willOpen, btnEl);
+        if (willOpen && drawerId === 'checkout-note-drawer') {
+            document.getElementById('checkout-observations')?.focus();
+        }
+    };
+
+    // Selector de Cliente Integrado dentro del Terminal de Cobro
+    window.syncCheckoutClientDisplay = function() {
+        const clientDisp = document.getElementById('checkout-customer-name-display');
+        const clearBtn = document.getElementById('checkout-client-clear');
+        const clientId = document.getElementById('pos-client-id')?.value?.trim();
+        const clientNameInput = document.getElementById('pos-client-name')?.value?.trim();
+        const searchVal = document.getElementById('pos-client-search')?.value?.trim();
+        const client = (typeof clients !== 'undefined' && Array.isArray(clients) && clientId)
+            ? clients.find(c => c.id === clientId)
+            : null;
+        const resolvedName = client?.name || clientNameInput || searchVal || 'Consumidor Final';
+        const isGeneric = ['consumidor final', 'cliente genérico', 'cliente generico', ''].includes(resolvedName.toLowerCase());
+        if (clientDisp) clientDisp.textContent = resolvedName;
+        if (clearBtn) clearBtn.classList.toggle('hidden', isGeneric && !clientId);
+    };
+
+    window.applyCheckoutClient = function(clientObjOrName) {
+        const idEl = document.getElementById('pos-client-id');
+        const docEl = document.getElementById('pos-client-document');
+        const nameEl = document.getElementById('pos-client-name');
+        const phoneEl = document.getElementById('pos-client-phone');
+        const posSearchEl = document.getElementById('pos-client-search');
+        const posClearBtn = document.getElementById('clear-pos-client-btn');
+
+        if (clientObjOrName && typeof clientObjOrName === 'object') {
+            if (idEl) idEl.value = clientObjOrName.id || '';
+            if (docEl) docEl.value = clientObjOrName.document || '';
+            if (nameEl) nameEl.value = clientObjOrName.name || '';
+            if (phoneEl) phoneEl.value = clientObjOrName.phone || '';
+            if (posSearchEl) posSearchEl.value = clientObjOrName.name || '';
+        } else {
+            const cleanName = String(clientObjOrName || '').trim();
+            if (idEl) idEl.value = '';
+            if (docEl) docEl.value = '';
+            if (nameEl) nameEl.value = cleanName;
+            if (phoneEl) phoneEl.value = '';
+            if (posSearchEl) posSearchEl.value = cleanName;
+        }
+        if (posClearBtn) posClearBtn.classList.remove('hidden');
+
+        const chkSearch = document.getElementById('checkout-client-search');
+        const chkRes = document.getElementById('checkout-client-results');
+        const chkHint = document.getElementById('checkout-client-hint');
+        if (chkSearch) chkSearch.value = '';
+        if (chkRes) chkRes.classList.add('hidden');
+        if (chkHint) chkHint.classList.add('hidden');
+
+        window.syncCheckoutClientDisplay();
+    };
+
+    window.clearCheckoutClient = function() {
+        if (typeof window.clearPOSClientSearch === 'function') {
+            window.clearPOSClientSearch();
+        } else {
+            ['pos-client-id', 'pos-client-document', 'pos-client-name', 'pos-client-phone', 'pos-client-search'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+        }
+        const chkSearch = document.getElementById('checkout-client-search');
+        const chkRes = document.getElementById('checkout-client-results');
+        if (chkSearch) chkSearch.value = '';
+        if (chkRes) chkRes.classList.add('hidden');
+        window.syncCheckoutClientDisplay();
+    };
+
+    (function setupCheckoutClientSearch() {
+        const chkSearch = document.getElementById('checkout-client-search');
+        const chkRes = document.getElementById('checkout-client-results');
+        if (!chkSearch || !chkRes) return;
+
+        const renderMatches = (queryRaw) => {
+            const query = String(queryRaw || '').toLowerCase().trim();
+            const list = (typeof clients !== 'undefined' && Array.isArray(clients))
+                ? clients.filter(c => (c.type || 'cliente') === 'cliente')
+                : [];
+            const matches = query
+                ? list.filter(c =>
+                    (c.name && c.name.toLowerCase().includes(query)) ||
+                    (c.document && c.document.toLowerCase().includes(query)) ||
+                    (c.phone && c.phone.includes(query))
+                ).slice(0, 8)
+                : list.slice(0, 6);
+
+            let htmlRes = matches.map(c => `
+                <button type="button" class="checkout-client-opt w-full text-left px-3 py-2 hover:bg-[#242421] border-b border-[#262624] last:border-0 flex items-center justify-between gap-2 cursor-pointer transition-colors" data-id="${c.id}">
+                    <div class="min-w-0">
+                        <div class="text-xs font-bold text-[#F7F6F2] truncate">${c.name}</div>
+                        <div class="text-[10px] font-mono text-[#8E8B82] truncate">${[c.document, c.phone].filter(Boolean).join(' · ') || 'Cliente registrado'}</div>
+                    </div>
+                    <i class="fas fa-check text-[10px] text-[#3B82F6] opacity-70 shrink-0"></i>
+                </button>
+            `).join('');
+
+            if (query && !matches.some(m => (m.name || '').toLowerCase() === query)) {
+                const escaped = String(queryRaw || '').trim().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                htmlRes += `
+                    <button type="button" class="checkout-client-new w-full text-left px-3 py-2 bg-[#141413] hover:bg-[#1D4ED8]/20 text-xs font-bold text-[#60A5FA] flex items-center gap-2 cursor-pointer transition-colors">
+                        <i class="fas fa-user-plus text-[10px]"></i>
+                        <span>Usar "${escaped}" como cliente nuevo</span>
+                    </button>
+                `;
+            }
+
+            if (!htmlRes) {
+                htmlRes = '<div class="px-3 py-2 text-[11px] text-[#8E8B82] italic">Sin clientes guardados. Escribe un nombre para agregarlo.</div>';
+            }
+
+            chkRes.innerHTML = htmlRes;
+            chkRes.classList.remove('hidden');
+
+            chkRes.querySelectorAll('.checkout-client-opt').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const found = list.find(c => String(c.id) === String(btn.dataset.id));
+                    if (found) window.applyCheckoutClient(found);
+                });
+            });
+            const newBtn = chkRes.querySelector('.checkout-client-new');
+            if (newBtn) {
+                newBtn.addEventListener('click', () => {
+                    window.applyCheckoutClient(chkSearch.value.trim());
+                });
+            }
+        };
+
+        chkSearch.addEventListener('focus', () => renderMatches(chkSearch.value));
+        chkSearch.addEventListener('input', () => renderMatches(chkSearch.value));
+        chkSearch.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                const firstOpt = chkRes.querySelector('.checkout-client-opt, .checkout-client-new');
+                if (firstOpt) {
+                    firstOpt.click();
+                } else if (chkSearch.value.trim()) {
+                    window.applyCheckoutClient(chkSearch.value.trim());
+                }
+            } else if (e.key === 'Escape') {
+                chkRes.classList.add('hidden');
+            }
+        });
+    })();
+
+        // Helper seguro para Pago Móvil (exige 4 dígitos numéricos o aprobación del Vigilante)
+    window.isPagoMovilReferenceValid = function() {
+        const refInput = document.getElementById('pm-ref');
+        const digits = refInput ? String(refInput.value || '').replace(/\D/g, '') : '';
+        const vigApproved = Boolean(
+            window.Vigilante &&
+            typeof window.Vigilante._state === 'function' &&
+            window.Vigilante._state()?.cur?.approved
+        );
+        return digits.length === 4 || vigApproved;
+    };
+
+    window.focusPagoMovilRefError = function(msg) {
+        const refInput = document.getElementById('pm-ref');
+        const hint = document.getElementById('pm-validation-hint');
+        if (hint) {
+            hint.textContent = msg || 'Ingresa los últimos 4 dígitos de referencia o espera al Vigilante.';
+            hint.classList.remove('hidden');
+        }
+        if (refInput) {
+            refInput.classList.remove('checkout-ref-error');
+            void refInput.offsetWidth;
+            refInput.classList.add('checkout-ref-error');
+            refInput.focus();
+            refInput.select();
+        }
+    };
+
     // Payment Tabs
     document.querySelectorAll('.payment-tab').forEach(tab => {
         tab.addEventListener('click', (e) => {
@@ -4565,11 +5574,9 @@ function initCheckout() {
 
             // Update tab UI
             document.querySelectorAll('.payment-tab').forEach(t => {
-                t.classList.remove('active', 'border-brand-500', 'bg-brand-50', 'text-brand-600');
-                t.classList.add('border-slate-700', 'bg-slate-800/50', 'text-slate-300');
+                t.classList.remove('active');
             });
-            btn.classList.add('active', 'border-brand-500', 'bg-brand-500/20', 'text-white');
-            btn.classList.remove('border-slate-700', 'bg-slate-800/50', 'text-slate-300');
+            btn.classList.add('active');
 
             const detailsContainer = document.getElementById('payment-details-container');
             if (detailsContainer) detailsContainer.classList.remove('hidden');
@@ -4623,9 +5630,13 @@ function initCheckout() {
                     input.value = remainingUSD > 0 ? (remainingUSD / eurToUsd).toFixed(2) : '';
                 }
                 setTimeout(() => {
+                    if (checkoutMethod === 'pago-movil' && remainingUSD > 0 && (!window.mixedPayments || window.mixedPayments.length === 0)) {
+                        const refEl = document.getElementById('pm-ref');
+                        if (refEl) { refEl.focus(); return; }
+                    }
                     input.focus();
                     input.select();
-                }, 100);
+                }, 90);
             }
 
             validatePayment();
@@ -4638,9 +5649,13 @@ function initCheckout() {
         amtInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
+                e.stopPropagation();
+                if (window._isProcessingPayment) return;
                 const confirmBtn = document.getElementById('confirm-payment-btn');
                 if (confirmBtn && !confirmBtn.disabled) {
                     processPayment();
+                } else if (checkoutMethod === 'pago-movil' && !window.isPagoMovilReferenceValid()) {
+                    window.focusPagoMovilRefError('Ingresa los últimos 4 dígitos de referencia para continuar.');
                 } else {
                     window.addPaymentToList();
                 }
@@ -4680,14 +5695,41 @@ function initCheckout() {
     }
 
     document.querySelectorAll('.close-checkout-modal').forEach(btn => btn.addEventListener('click', () => {
+        window._isProcessingPayment = false;
+        window.pendingStatus = null;
         modal.classList.remove('modal-fade-in'); 
         const modalContent = document.getElementById('checkout-modal-content');
         if (modalContent) modalContent.classList.remove('modal-scale-in');
-        setTimeout(() => modal.classList.remove('modal-open'), 300);
+        setTimeout(() => {
+            modal.classList.remove('modal-open');
+            modal.classList.add('hidden');
+        }, 200);
     }));
 
-    // Real-time validation listeners for Pago Móvil
-    ['pm-id', 'pm-phone', 'pm-ref'].forEach(id => {
+    // Sanitizar referencia de Pago Móvil (solo 4 dígitos numéricos) y validar en tiempo real
+    const pmRefEl = document.getElementById('pm-ref');
+    if (pmRefEl) {
+        pmRefEl.addEventListener('input', (e) => {
+            const cleaned = String(e.target.value || '').replace(/\D/g, '').slice(0, 4);
+            if (e.target.value !== cleaned) e.target.value = cleaned;
+            e.target.classList.remove('checkout-ref-error');
+            validatePayment();
+        });
+        pmRefEl.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (window._isProcessingPayment) return;
+                const btn = document.getElementById('confirm-payment-btn');
+                if (btn && !btn.disabled) {
+                    processPayment();
+                } else if (!window.isPagoMovilReferenceValid()) {
+                    window.focusPagoMovilRefError('La referencia debe tener 4 dígitos numéricos.');
+                }
+            }
+        });
+    }
+    ['pm-id', 'pm-phone'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.addEventListener('input', validatePayment);
     });
@@ -4699,26 +5741,29 @@ function initCheckout() {
 
         // 1. IF CHECKOUT MODAL IS OPEN:
         if (isModalOpen) {
-            // Shift key -> Exact Payment
-            if (e.key === 'Shift') {
+            // F9 dentro del modal -> Crédito / Fiado (con validación de cliente)
+            if (e.key === 'F9') {
                 e.preventDefault();
-                window.exactPayment();
-                const btn = document.getElementById('exact-change-btn');
-                if (btn) {
-                    btn.classList.add('scale-105', 'bg-amber-500/40', 'border-amber-400');
-                    setTimeout(() => btn.classList.remove('scale-105', 'bg-amber-500/40', 'border-amber-400'), 200);
-                }
+                window.fiaoPayment();
                 return;
             }
 
-            // Enter key -> Direct checkout / finalize payment (DOBLE ENTER!)
+            // Enter key -> Cobro solo si la validación está 100% cumplida; si es parcial agrega abono mixto
             if (e.key === 'Enter') {
+                const activeEl = document.activeElement;
+                if (activeEl && activeEl.id === 'checkout-client-search') return;
+                if (activeEl && activeEl.tagName === 'BUTTON' && activeEl.id !== 'confirm-payment-btn') return;
+                e.preventDefault();
+                if (window._isProcessingPayment) return;
                 const confirmBtn = document.getElementById('confirm-payment-btn');
                 if (confirmBtn && !confirmBtn.disabled) {
-                    e.preventDefault();
                     processPayment();
-                    return;
+                } else if (checkoutMethod === 'pago-movil' && !window.isPagoMovilReferenceValid()) {
+                    window.focusPagoMovilRefError('Ingresa los últimos 4 dígitos de referencia o espera al Vigilante.');
+                } else {
+                    window.addPaymentToList();
                 }
+                return;
             }
 
             // Quick Payment Method Tabs inside modal
@@ -4759,6 +5804,9 @@ function initCheckout() {
         // Enter key in POS -> Open payment modal (First Enter of Doble Enter)
         if (e.key === 'Enter') {
             const activeEl = document.activeElement;
+            if (activeEl && activeEl.id === 'search-product') {
+                return;
+            }
             const isClientSearch = activeEl && activeEl.id === 'pos-client-search';
 
             // If we are in client search with a visible result, let client selection happen
@@ -4841,62 +5889,67 @@ function initCheckout() {
 
 window.showPOSShortcutsModal = function() {
     Swal.fire({
-        title: '<div class="flex items-center gap-2 text-slate-800"><i class="fas fa-bolt text-amber-500"></i> Teclas con Ventajas (Atajos Rápidos)</div>',
+        title: '<div class="text-left text-base font-extrabold text-[#141413]">Atajos de Teclado · Caja Fresh</div>',
         html: `
-            <div class="text-left space-y-3 text-xs text-slate-700 max-h-[70vh] overflow-y-auto custom-scrollbar p-1">
-                <div class="p-3.5 bg-gradient-to-r from-amber-500/10 via-amber-400/10 to-emerald-500/10 rounded-2xl border border-amber-300">
-                    <p class="font-black text-amber-900 text-sm mb-1">⚡ Modo Doble Enter (Cobro Instantáneo):</p>
-                    <p class="text-slate-700 leading-relaxed">
-                        • <strong>1er <kbd class="px-2 py-0.5 bg-slate-800 text-amber-300 font-black rounded">Enter</kbd>:</strong> Abre la ventana de cobro con el monto exacto listo.<br>
-                        • <strong>2do <kbd class="px-2 py-0.5 bg-slate-800 text-amber-300 font-black rounded">Enter</kbd>:</strong> ¡Cobra la venta e imprime el ticket al instante!
+            <div class="text-left space-y-3 text-xs text-[#57554F] max-h-[70vh] overflow-y-auto custom-scrollbar p-1">
+                <div class="p-3 bg-[#F7F6F2] rounded-[4px] border border-[#DFDDD4]">
+                    <p class="font-extrabold text-[#141413] text-xs mb-1">Flujo Rápido con Teclado:</p>
+                    <p class="leading-relaxed">
+                        • En el buscador con texto: <kbd class="px-1.5 py-0.5 bg-[#141413] text-[#F7F6F2] font-mono font-bold rounded-[2px]">Enter</kbd> agrega la coincidencia única o código de barras.<br>
+                        • Con el buscador vacío: <kbd class="px-1.5 py-0.5 bg-[#141413] text-[#F7F6F2] font-mono font-bold rounded-[2px]">Enter</kbd> abre el terminal de cobro.<br>
+                        • Dentro del terminal (sin campos faltantes): <kbd class="px-1.5 py-0.5 bg-[#1D4ED8] text-white font-mono font-bold rounded-[2px]">Enter</kbd> confirma la venta.
                     </p>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Buscar Cliente</span>
-                        <kbd class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-black text-brand-600 shadow-sm">F2</kbd>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Guía / Dónde está todo</span>
+                        <span class="font-mono text-[10px] font-bold text-[#1D4ED8]">Botón Guía</span>
                     </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Buscar Producto</span>
-                        <kbd class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-black text-brand-600 shadow-sm">F3 / Ctrl+F</kbd>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Buscar Cliente</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-[#141413]">F2</kbd>
                     </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Monto Exacto</span>
-                        <kbd class="px-2.5 py-1 bg-amber-500 text-white rounded-lg font-black shadow-sm">Shift</kbd>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Buscar Producto</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-[#141413]">F3 / Ctrl+F</kbd>
                     </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Pagar en USD ($)</span>
-                        <kbd class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-black text-emerald-600 shadow-sm">F4</kbd>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Pagar en USD ($)</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-[#141413]">F4</kbd>
                     </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Pago Móvil</span>
-                        <kbd class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-black text-pink-600 shadow-sm">F5</kbd>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Pago Móvil</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-[#141413]">F5</kbd>
                     </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Efectivo Bolívares</span>
-                        <kbd class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-black text-blue-600 shadow-sm">F6</kbd>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Efectivo Bolívares</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-[#141413]">F6</kbd>
                     </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Punto Tarjeta</span>
-                        <kbd class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-black text-indigo-600 shadow-sm">F7</kbd>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Punto Tarjeta</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-[#141413]">F7</kbd>
                     </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Vaciar Carrito</span>
-                        <kbd class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-black text-rose-600 shadow-sm">F8</kbd>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Vaciar Carrito</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-rose-600">F8</kbd>
                     </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Fiado / Crédito</span>
-                        <kbd class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-black text-amber-600 shadow-sm">F9</kbd>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Fiado / Crédito</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-[#141413]">F9</kbd>
                     </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                        <span class="font-bold text-slate-700">Limpiar / Cerrar</span>
-                        <kbd class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-black text-slate-600 shadow-sm">Esc</kbd>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Abrir Cobro</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-[#141413]">F12</kbd>
+                    </div>
+                    <div class="p-2.5 bg-white rounded-[4px] border border-[#DFDDD4] flex items-center justify-between">
+                        <span class="font-bold text-[#141413]">Limpiar / Cerrar</span>
+                        <kbd class="px-2 py-0.5 bg-[#F7F6F2] border border-[#DFDDD4] rounded-[2px] font-mono font-bold text-[#141413]">Esc</kbd>
                     </div>
                 </div>
             </div>
         `,
-        confirmButtonText: '¡Entendido, a vender! 🚀',
-        confirmButtonColor: '#059669',
+        confirmButtonText: 'Entendido',
+        confirmButtonColor: '#141413',
         width: '560px'
     });
 };
@@ -4918,6 +5971,12 @@ window.addPaymentToList = function addPaymentToList() {
         return;
     }
 
+    // Exigir referencia de 4 dígitos (o Vigilante aprobado) al registrar Pago Móvil parcial
+    if (checkoutMethod === 'pago-movil' && !window.isPagoMovilReferenceValid()) {
+        window.focusPagoMovilRefError('Ingresa los últimos 4 dígitos de referencia antes de agregar el Pago Móvil.');
+        return;
+    }
+
     const exchangeRate = (settings.exchangeRate && settings.exchangeRate > 0) ? settings.exchangeRate : 1;
     const eurToUsd = _getEURtoUSDRate();
 
@@ -4934,8 +5993,8 @@ window.addPaymentToList = function addPaymentToList() {
         label = formatVES(rawAmt) + ' ($' + usdAmount.toFixed(2) + ' Efectivo Bs)';
     } else if (checkoutMethod === 'pago-movil') {
         usdAmount = rawAmt / exchangeRate;
-        const ref = document.getElementById('pm-ref')?.value.trim() || '';
-        label = formatVES(rawAmt) + ' ($' + usdAmount.toFixed(2) + ' Pago Móvil' + (ref ? ' #' + ref : '') + ')';
+        const ref = (document.getElementById('pm-ref')?.value || '').replace(/\D/g, '').slice(-4);
+        label = formatVES(rawAmt) + ' ($' + usdAmount.toFixed(2) + ' Pago Móvil #' + (ref || 'VIG') + ')';
     } else if (checkoutMethod === 'cash-eur') {
         usdAmount = rawAmt * eurToUsd;
         label = rawAmt.toFixed(2) + ' € ($' + usdAmount.toFixed(2) + ' Euros)';
@@ -4961,6 +6020,15 @@ window.addPaymentToList = function addPaymentToList() {
 
     window.mixedPayments.push({ method: currency, usdAmount, originalAmt, label });
     input.value = '';
+    if (checkoutMethod === 'pago-movil') {
+        const pmRefInput = document.getElementById('pm-ref');
+        if (pmRefInput) pmRefInput.value = '';
+    }
+
+    // Asegurar que el drawer de pagos mixtos quede visible
+    if (typeof window.setCheckoutDrawerState === 'function') {
+        window.setCheckoutDrawerState('checkout-mixed-drawer', true, document.getElementById('toggle-mixed-drawer-btn'));
+    }
 
     // Render payment list
     const listEl = document.getElementById('mixed-payments-list');
@@ -4968,8 +6036,8 @@ window.addPaymentToList = function addPaymentToList() {
         listEl.innerHTML = '';
         window.mixedPayments.forEach((p, i) => {
             const li = document.createElement('div');
-            li.className = 'flex items-center justify-between bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-200 shadow-sm';
-            li.innerHTML = '<span class="flex items-center gap-2"><i class="fas fa-check-circle text-emerald-400"></i> ' + p.label + '</span><button type="button" onclick="window.removePaymentItem(' + i + ')" class="text-rose-400 hover:text-rose-300 ml-2 font-bold px-2 py-0.5 rounded hover:bg-rose-900/30">✕ Quitar</button>';
+            li.className = 'flex items-center justify-between bg-[#1A1A18] border border-[#2E2E2B] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#F5F4F0]';
+            li.innerHTML = '<span class="flex items-center gap-2"><i class="fas fa-check-circle text-emerald-400"></i> ' + p.label + '</span><button type="button" onclick="window.removePaymentItem(' + i + ')" class="text-rose-400 hover:text-rose-300 ml-2 font-bold px-2 py-0.5 rounded hover:bg-rose-900/30 cursor-pointer">✕</button>';
             listEl.appendChild(li);
         });
     }
@@ -4997,16 +6065,42 @@ window.removePaymentItem = function removePaymentItem(index) {
     if (!window.mixedPayments) return;
     window.mixedPayments.splice(index, 1);
     
-    // Re-render
     const listEl = document.getElementById('mixed-payments-list');
     if (listEl) {
         listEl.innerHTML = '';
         window.mixedPayments.forEach((p, i) => {
             const li = document.createElement('div');
-            li.className = 'flex items-center justify-between bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-200 shadow-sm';
-            li.innerHTML = '<span class="flex items-center gap-2"><i class="fas fa-check-circle text-emerald-400"></i> ' + p.label + '</span><button type="button" onclick="window.removePaymentItem(' + i + ')" class="text-rose-400 hover:text-rose-300 ml-2 font-bold px-2 py-0.5 rounded hover:bg-rose-900/30">✕ Quitar</button>';
+            li.className = 'flex items-center justify-between bg-[#1A1A18] border border-[#2E2E2B] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#F5F4F0]';
+            li.innerHTML = '<span class="flex items-center gap-2"><i class="fas fa-check-circle text-emerald-400"></i> ' + p.label + '</span><button type="button" onclick="window.removePaymentItem(' + i + ')" class="text-rose-400 hover:text-rose-300 ml-2 font-bold px-2 py-0.5 rounded hover:bg-rose-900/30 cursor-pointer">✕</button>';
             listEl.appendChild(li);
         });
+    }
+    validatePayment();
+};
+
+window.setCheckoutQuickBill = function setCheckoutQuickBill(billAmount) {
+    const input = document.getElementById('amount-received') || document.getElementById('payment-amount-input');
+    if (!input) return;
+    const exchangeRate = (settings && settings.exchangeRate > 0) ? settings.exchangeRate : 1;
+    const eurToUsd = typeof _getEURtoUSDRate === 'function' ? _getEURtoUSDRate() : 1;
+
+    if (checkoutMethod === 'cash-usd') {
+        input.value = Number(billAmount).toFixed(2);
+    } else if (checkoutMethod === 'cash-ves' || checkoutMethod === 'pago-movil' || checkoutMethod === 'card-ves') {
+        input.value = (Number(billAmount) * exchangeRate).toFixed(2);
+    } else if (checkoutMethod === 'cash-eur') {
+        input.value = (Number(billAmount) / eurToUsd).toFixed(2);
+    }
+    input.focus();
+    input.select();
+    validatePayment();
+};
+
+window.clearCheckoutInput = function clearCheckoutInput() {
+    const input = document.getElementById('amount-received') || document.getElementById('payment-amount-input');
+    if (input) {
+        input.value = '';
+        input.focus();
     }
     validatePayment();
 };
@@ -5033,14 +6127,41 @@ window.exactPayment = function exactPayment() {
 };
 
 window.fiaoPayment = function fiaoPayment() {
+    if (!cart || cart.length === 0) return;
+    const clientId = document.getElementById('pos-client-id')?.value?.trim();
+    const clientName = document.getElementById('pos-client-name')?.value?.trim();
+    const searchVal = document.getElementById('pos-client-search')?.value?.trim();
+    const candidateName = clientName || searchVal || '';
+    const hasRealClient = Boolean(
+        clientId ||
+        (candidateName && !['consumidor final', 'cliente genérico', 'cliente generico'].includes(candidateName.toLowerCase()))
+    );
+
+    if (!hasRealClient) {
+        const hint = document.getElementById('checkout-client-hint');
+        if (hint) hint.classList.remove('hidden');
+        const chkClientSearch = document.getElementById('checkout-client-search');
+        if (chkClientSearch) {
+            chkClientSearch.classList.remove('checkout-ref-error');
+            void chkClientSearch.offsetWidth;
+            chkClientSearch.classList.add('checkout-ref-error');
+            chkClientSearch.focus();
+            chkClientSearch.select();
+        }
+        return;
+    }
+
     window.pendingStatus = 'pending';
     processPayment();
 };
 
 function validatePayment() {
     const confirmBtn = document.getElementById('confirm-payment-btn');
+    const confirmLabel = document.getElementById('confirm-payment-label');
     const changeEl = document.getElementById('checkout-change');
     const changeSecEl = document.getElementById('checkout-change-secundary');
+    const changeContainer = document.getElementById('change-container');
+    const progressCard = document.getElementById('checkout-progress-card');
 
     if (!confirmBtn) return;
 
@@ -5070,17 +6191,49 @@ function validatePayment() {
     const leftPaidEl = document.getElementById('checkout-left-paid');
     const leftRemEl = document.getElementById('checkout-left-remaining');
     const leftRemVesEl = document.getElementById('checkout-left-remaining-ves');
+    const barEl = document.getElementById('checkout-payment-bar');
     
-    if (leftPaidEl) leftPaidEl.textContent = formatUSD(paidUSD);
-    if (leftRemEl) leftRemEl.textContent = formatUSD(remainingUSD);
-    if (leftRemVesEl) leftRemVesEl.textContent = formatVES(remainingUSD * exchangeRate);
+    const coveredNow = paidUSD > 0 ? (paidUSD + inputUSD) : inputUSD;
+    const displayPaid = paidUSD > 0 ? paidUSD : Math.min(currentTotalUSD, inputUSD);
+    const displayRem = Math.max(0, currentTotalUSD - coveredNow);
 
-    // Calcular Cambio / Vuelto
-    if (surplusUSD > 0.005) {
+    if (leftPaidEl) leftPaidEl.textContent = formatUSD(displayPaid);
+    if (leftRemEl) leftRemEl.textContent = formatUSD(displayRem);
+    if (leftRemVesEl) leftRemVesEl.textContent = formatVES(displayRem * exchangeRate);
+
+    if (barEl) {
+        const pct = Math.min(100, Math.max(0, Math.round((coveredNow / (currentTotalUSD || 1)) * 100)));
+        barEl.style.width = pct + '%';
+    }
+
+    // Mostrar bloque de progreso solo cuando hay pagos mixtos o saldo parcial pendiente
+    if (progressCard) {
+        progressCard.classList.toggle('hidden', paidUSD <= 0 && displayRem <= 0.01);
+    }
+
+    // Auto-desplegar sección Mixto si hay monto parcial escrito o abonos ya agregados
+    const isPartialTyped = inputUSD > 0.005 && coveredNow < currentTotalUSD - 0.01;
+    if ((isPartialTyped || paidUSD > 0) && typeof window.setCheckoutDrawerState === 'function') {
+        window.setCheckoutDrawerState('checkout-mixed-drawer', true, document.getElementById('toggle-mixed-drawer-btn'));
+    }
+    const addPayLbl = document.getElementById('add-payment-btn-label');
+    if (addPayLbl) {
+        addPayLbl.textContent = isPartialTyped
+            ? 'Agregar abono de ' + formatUSD(inputUSD) + ' a pago mixto (Restará ' + formatUSD(displayRem) + ')'
+            : 'Agregar abono actual a pago mixto';
+    }
+
+    // Calcular Cambio / Vuelto (solo visible cuando hay vuelto real en efectivo)
+    const isCashMethod = checkoutMethod === 'cash-usd' || checkoutMethod === 'cash-ves' || checkoutMethod === 'cash-eur';
+    if (surplusUSD > 0.005 && isCashMethod) {
+        if (changeContainer) {
+            changeContainer.classList.remove('hidden');
+            changeContainer.classList.add('has-change');
+        }
         if (checkoutMethod === 'cash-usd') {
             if (changeEl) changeEl.textContent = formatUSD(surplusUSD);
             if (changeSecEl) changeSecEl.textContent = 'Eq: ' + formatVES(surplusUSD * exchangeRate);
-        } else if (checkoutMethod === 'cash-ves' || checkoutMethod === 'pago-movil') {
+        } else if (checkoutMethod === 'cash-ves') {
             const surplusVES = surplusUSD * exchangeRate;
             if (changeEl) changeEl.textContent = formatVES(surplusVES);
             if (changeSecEl) changeSecEl.textContent = 'Eq: ' + formatUSD(surplusUSD);
@@ -5088,40 +6241,80 @@ function validatePayment() {
             const surplusEUR = surplusUSD / eurToUsd;
             if (changeEl) changeEl.textContent = formatEUR(surplusEUR);
             if (changeSecEl) changeSecEl.textContent = 'Eq: ' + formatVES(surplusUSD * exchangeRate);
-        } else {
-            if (changeEl) changeEl.textContent = formatUSD(surplusUSD);
-            if (changeSecEl) changeSecEl.textContent = '';
         }
     } else {
+        if (changeContainer) {
+            changeContainer.classList.remove('has-change');
+            changeContainer.classList.add('hidden');
+        }
         if (changeEl) changeEl.textContent = '$0.00';
         if (changeSecEl) changeSecEl.textContent = '';
     }
 
-    let isValid = false;
-    if (checkoutMethod === 'card-ves') {
-        isValid = true;
-    } else if (totalCoveredUSD >= currentTotalUSD - 0.01 || remainingUSD <= 0.01) {
-        isValid = true;
-    }
+    // Validación estricta de monto (incluye Punto/Tarjeta sin bypass)
+    const amountSufficient = currentTotalUSD > 0 && (totalCoveredUSD >= currentTotalUSD - 0.01 || remainingUSD <= 0.01);
 
-    // Validación Pago Móvil si falta referencia
+    // Validación estricta de Pago Móvil (exige 4 dígitos o aprobación del Vigilante cuando aporta monto)
+    let pmValid = true;
     let pmRefMsg = '';
-    if (checkoutMethod === 'pago-movil' && inputUSD > 0) {
-        const ref = document.getElementById('pm-ref')?.value.trim() || '';
-        if (ref.length > 0 && ref.length < 4) {
-            pmRefMsg = 'La referencia debe tener 4 dígitos';
+    let pmDigits = '';
+    const vState = (window.Vigilante && typeof window.Vigilante._state === 'function') ? window.Vigilante._state() : null;
+    const vigApproved = Boolean(vState?.cur?.approved);
+    const vigVerifying = vState?.uiState === 'verifying';
+
+    if (checkoutMethod === 'pago-movil' && inputUSD > 0.005) {
+        pmDigits = (document.getElementById('pm-ref')?.value || '').replace(/\D/g, '');
+        if (pmDigits.length < 4 && !vigApproved) {
+            pmValid = false;
+            pmRefMsg = pmDigits.length > 0
+                ? 'Faltan ' + (4 - pmDigits.length) + ' dígitos en la referencia (' + pmDigits.length + '/4)'
+                : 'Ingresa los últimos 4 dígitos de referencia o espera al Vigilante';
         }
     }
+
     const pmHint = document.getElementById('pm-validation-hint');
     if (pmHint) {
         pmHint.textContent = pmRefMsg;
         pmHint.classList.toggle('hidden', !pmRefMsg);
     }
 
+    const waitingBankCheck = checkoutMethod === 'pago-movil' && inputUSD > 0.005 && vigVerifying && !vigApproved;
+    const isValid = amountSufficient && pmValid && !waitingBankCheck;
     confirmBtn.disabled = !isValid;
+
+    if (confirmLabel) {
+        if (!pmValid) {
+            confirmLabel.textContent = 'Ingresa referencia de 4 dígitos';
+        } else if (waitingBankCheck) {
+            confirmLabel.textContent = 'Verificando referencia ****' + pmDigits + ' en banco…';
+        } else if (!amountSufficient) {
+            confirmLabel.textContent = 'Falta cubrir ' + formatUSD(displayRem);
+        } else if (checkoutMethod === 'pago-movil' && inputUSD > 0.005) {
+            confirmLabel.textContent = vigApproved
+                ? '✔ Pago Verificado · Completar Cobro'
+                : 'Cobrar Manual (Ref ****' + (pmDigits || '0000') + ' sin confirmar)';
+        } else {
+            confirmLabel.textContent = 'Completar Cobro e Imprimir Ticket';
+        }
+    }
 }
+window.refreshCheckoutValidation = validatePayment;
 
 function processPayment() {
+    if (window._isProcessingPayment) return;
+    if (!cart || cart.length === 0) return;
+
+    const isCreditSale = window.pendingStatus === 'pending' || checkoutMethod === 'Fiado' || checkoutMethod === 'Crédito';
+    if (!isCreditSale && checkoutMethod === 'pago-movil') {
+        const receivedInputCheck = document.getElementById('amount-received') || document.getElementById('payment-amount-input');
+        const receivedCheckVal = parseFloat((receivedInputCheck?.value || '').toString().replace(',', '.')) || 0;
+        if (receivedCheckVal > 0 && !window.isPagoMovilReferenceValid()) {
+            window.focusPagoMovilRefError('Ingresa los últimos 4 dígitos de referencia antes de cobrar.');
+            return;
+        }
+    }
+
+    window._isProcessingPayment = true;
     console.log('🚀 Iniciando proceso de cobro...');
     try {
         const clientId = document.getElementById('pos-client-id').value;
@@ -5296,19 +6489,21 @@ function processPayment() {
             }
         }, 0);
 
-        // Alerta / Impresión Final
         if (settings.autoPrint) {
             printTicket(saleRecord);
-            Swal.fire({ title: '¡Pago Exitoso!', text: `Ticket #${saleRecord.ticket} procesado.`, icon: 'success', timer: 1200, showConfirmButton: false });
+            Swal.fire({ title: 'Pago exitoso', text: `Ticket #${saleRecord.ticket} procesado.`, icon: 'success', toast: true, position: 'top-end', timer: 1600, showConfirmButton: false });
         } else {
             Swal.fire({
-                icon: 'success', title: '¡Pago Exitoso!',
-                text: `Ticket #${saleRecord.ticket} procesado.`,
+                icon: 'success',
+                title: 'Venta completada',
+                text: `Ticket #${saleRecord.ticket} listo. Puedes seguir escaneando al instante.`,
                 showCancelButton: true,
                 confirmButtonText: '<i class="fas fa-print"></i> Imprimir',
-                cancelButtonText: 'Siguiente Venta',
+                cancelButtonText: 'Listo',
+                confirmButtonColor: '#141413',
                 reverseButtons: true,
-                timer: 4000
+                timer: 4000,
+                timerProgressBar: true
             }).then((res) => { if (res.isConfirmed) printTicket(saleRecord); });
         }
         
@@ -5323,6 +6518,8 @@ function processPayment() {
         } else {
             alert('Error de Sistema: No se pudo completar el cobro: ' + err.message);
         }
+    } finally {
+        window._isProcessingPayment = false;
     }
 }
 
@@ -8241,7 +9438,60 @@ function initMobileServer() {
     }
 }
 
+// La app móvil envía los datos planos (clientName, paymentMethod, reference...),
+// pero el resto del POS lee order.payment.*. Se convierte al llegar.
+function _normalizeMobileOrder(order) {
+    if (!order || order.payment) return order;
+    if (!order.paymentMethod && !order.clientName) return order;
+    const methodMap = {
+        pago_movil: 'pago_movil',
+        efectivo_usd: 'divisas',
+        zelle: 'zelle',
+        transferencia: 'transferencia',
+        punto: 'card'
+    };
+    return {
+        ...order,
+        payment: {
+            method: methodMap[order.paymentMethod] || order.paymentMethod || 'divisas',
+            originName: order.clientName || '',
+            originPhone: order.clientPhone || '',
+            originCI: order.clientCI || '',
+            originRef: order.reference || '',
+            observations: order.notes || ''
+        },
+        paymentStatus: order.paymentStatus || 'pending'
+    };
+}
+
+// Registra el pedido de Pago Móvil en el Vigilante; se marca verificado cuando el pago aparece.
+function _trackMobileOrderWithVigilante(order) {
+    if (!window.Vigilante || !order || order.payment?.method !== 'pago_movil' || order.paymentStatus === 'verified') return;
+    window.Vigilante.trackMobileOrder(order, (o) => {
+        o.paymentStatus = 'verified';
+        saveMobileData();
+        renderIncomingOrders();
+        if (isVisible('view-mobile-deliveries')) renderMobileDeliveries();
+        Swal.fire({
+            title: 'Pago verificado',
+            text: `Se confirmó el Pago Móvil de ${o.payment?.originName || 'un cliente'} (Bs ${Number(o.totalVES || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })}).`,
+            icon: 'success',
+            toast: true,
+            position: 'top-end',
+            showConfirmButton: false,
+            timer: 5000
+        });
+    });
+}
+
+// Reanuda el seguimiento de pedidos que quedaron pendientes (p. ej. tras reiniciar el POS).
+window._vigilanteTrackAll = function() {
+    incomingOrders.forEach(_trackMobileOrderWithVigilante);
+};
+
 function handleNewIncomingOrder(order) {
+    order = _normalizeMobileOrder(order);
+
     // Protección contra eventos duplicados (Double-Taps del móvil o reconexiones de socket)
     if (incomingOrders.find(o => o.id === order.id)) {
         console.log(`Orden ${order.id} ignorada por ser duplicada.`);
@@ -8252,10 +9502,14 @@ function handleNewIncomingOrder(order) {
     notificationSound.play().catch(e => console.log("Sound error:", e));
 
     // Intentar match automático con pagos ya registrados
-    const matchedPayment = mobilePaymentsRegistry.find(p => p.ref === order.payment?.originRef);
+    const matchedPayment = order.payment?.originRef
+        ? mobilePaymentsRegistry.find(p => p.ref === order.payment.originRef)
+        : null;
     if (matchedPayment) {
         order.paymentStatus = 'verified';
     }
+
+    _trackMobileOrderWithVigilante(order);
 
     // Update Bell Badge
     const badge = document.getElementById('bell-badge');
@@ -8284,6 +9538,7 @@ async function loadMobileData() {
     if (ordersRes.success && ordersRes.data) {
         incomingOrders = ordersRes.data;
         renderIncomingOrders();
+        if (window._vigilanteTrackAll) setTimeout(window._vigilanteTrackAll, 1500);
     }
 
     const paymentsRes = await window.electronAPI.loadData({ filename: 'mobile_payments.json' });
@@ -8435,6 +9690,7 @@ window.rejectMobileOrder = (index) => {
         cancelButtonText: 'Cancelar'
     }).then(res => {
         if (res.isConfirmed) {
+            if (window.Vigilante) window.Vigilante.releaseMobileOrder(incomingOrders[index]);
             incomingOrders.splice(index, 1);
             saveMobileData();
             renderMobileDeliveries();
@@ -8445,6 +9701,7 @@ window.rejectMobileOrder = (index) => {
 
 window.completeMobileOrder = (index) => {
     const order = incomingOrders[index];
+    if (window.Vigilante) window.Vigilante.releaseMobileOrder(order);
     
     // 1. Cargar datos al POS
     cart = [];
@@ -9941,22 +11198,30 @@ let posBarcodeTimeout = null;
 document.addEventListener('keydown', (e) => {
     const viewPos = document.getElementById('view-pos');
     if (viewPos && !viewPos.classList.contains('hidden') && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const searchInput = document.getElementById('search-product');
+        if (document.activeElement === searchInput) {
+            posBarcodeBuffer = '';
+            return;
+        }
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
+            return;
+        }
+
         if (e.key.length === 1) {
             posBarcodeBuffer += e.key;
             if (posBarcodeTimeout) clearTimeout(posBarcodeTimeout);
             posBarcodeTimeout = setTimeout(() => { posBarcodeBuffer = ''; }, 100);
         } else if (e.key === 'Enter' && posBarcodeBuffer.length >= 2) {
-            const p = products.find(prod => prod.barcode === posBarcodeBuffer);
-            const searchInput = document.getElementById('search-product');
-            const preventTrigger = document.activeElement === searchInput;
+            const match = _findProductByBarcode(posBarcodeBuffer);
 
-            if (p) {
+            if (match && match.product) {
                 const checkoutModal = document.getElementById('checkout-modal');
                 if (!checkoutModal || checkoutModal.classList.contains('hidden')) {
-                    addToCart(p);
-                    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `Agregado: ${p.name}`, showConfirmButton: false, timer: 1000 });
+                    addToCart(match.product, match.flavor);
+                    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `Agregado: ${match.product.name}${match.flavor ? ' (' + match.flavor + ')' : ''}`, showConfirmButton: false, timer: 1000 });
                 }
-            } else if (!preventTrigger && posBarcodeBuffer.length > 5) {
+            } else if (posBarcodeBuffer.length > 5) {
                 Swal.fire({ toast: true, position: 'top-end', icon: 'error', title: `Código no registrado: ${posBarcodeBuffer}`, showConfirmButton: false, timer: 1500 });
             }
             posBarcodeBuffer = '';
@@ -10557,22 +11822,13 @@ window.generateLibroIVA = function() {
 };
 
 window.lockSession = () => {
-    if (currentRole === 'admin') {
+    if (currentRole === 'admin' || currentRole === 'boss') {
         currentRole = 'cashier';
-        const restricted = ['view-inventory', 'view-reports', 'view-analytics', 'view-settings', 'view-purchases', 'view-expenses'];
-        const navs = ['nav-inventory', 'nav-reports', 'nav-analytics', 'nav-settings', 'nav-purchases', 'nav-expenses'];
-        // Note: nav-cierre, nav-pos and nav-help are NOT restricted.
-        let kick = false;
-        restricted.forEach(v => { const el = document.getElementById(v); if (el && !el.classList.contains('hidden')) kick = true; });
-        if (kick) { const nav = document.getElementById('nav-pos'); if (nav) nav.click(); }
-
-        // Hide administrative sidebar links
-        navs.forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
-        
-        // Hide specific admin buttons
-        const addProdBtn = document.getElementById('add-product-btn'); if (addProdBtn) addProdBtn.classList.add('hidden');
-        const openAddProd = document.getElementById('open-add-product'); if (openAddProd) openAddProd.classList.add('hidden');
-        const addExpBtn = document.querySelector('[onclick="openExpenseModal()"]'); if (addExpBtn) addExpBtn.classList.add('hidden');
+        window.currentRole = 'cashier';
+        const navPos = document.getElementById('nav-pos');
+        if (navPos) navPos.click();
+        _updateRoleUI('cashier');
+        if (typeof applyRoleRestrictions === 'function') applyRoleRestrictions();
 
         const text = document.getElementById('role-text');
         const badge = document.getElementById('role-status-badge');
@@ -10600,15 +11856,9 @@ window.verifyAdminPin = () => {
         document.getElementById('pin-modal').classList.remove('flex');
         document.getElementById('admin-pin-input').value = '';
         
-        // Show administrative sidebar links
-        const navs = ['nav-inventory', 'nav-reports', 'nav-analytics', 'nav-settings', 'nav-purchases', 'nav-expenses'];
-
-        navs.forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('hidden'); });
-
-        // Show specific admin buttons
-        const addProdBtn = document.getElementById('add-product-btn'); if (addProdBtn) addProdBtn.classList.remove('hidden');
-        const openAddProd = document.getElementById('open-add-product'); if (openAddProd) openAddProd.classList.remove('hidden');
-        const addExpBtn = document.querySelector('[onclick="openExpenseModal()"]'); if (addExpBtn) addExpBtn.classList.remove('hidden');
+        window.currentRole = 'admin';
+        _updateRoleUI('admin');
+        if (typeof applyRoleRestrictions === 'function') applyRoleRestrictions();
 
         const text = document.getElementById('role-text');
         const badge = document.getElementById('role-status-badge');
@@ -13988,160 +15238,7 @@ function renderFilteredSalesTable(filteredSales, clientName = '') {
 }
 
 
-window.setReceivedBill = function(val) { 
-    const input = document.getElementById('amount-received') || document.getElementById('payment-amount-input'); 
-    if (input) { 
-        input.value = val; 
-        if (typeof validatePayment === 'function') validatePayment(); 
-    } 
-};
-
-window.fiaoPayment = function() {
-    const clientId = document.getElementById('pos-client-id')?.value;
-    const clientName = document.getElementById('pos-client-name')?.value?.trim() || document.getElementById('pos-client-search')?.value?.trim();
-    
-    if (!clientId && !clientName) {
-        alert('Para fiar o dejar saldo a crédito, por favor selecciona o ingresa un cliente.');
-        return;
-    }
-
-    if (confirm('¿Confirmar venta a Crédito/Fiado?')) {
-        checkoutMethod = 'Fiado';
-        if (typeof processPayment === 'function') {
-            processPayment();
-        }
-    }
-};
-
-// ── Dynamic Denomination Row ──
-window.addDenomRow = function(currency, defaultVal = 0, defaultQty = 0) {
-    const containerId = currency === 'usd' ? 'denom-usd-rows' : 'denom-ves-rows';
-    const container = document.getElementById(containerId);
-    if (!container) return;
-
-    const isUSD = currency === 'usd';
-    const symbol = isUSD ? '$' : 'Bs';
-    const colorClass = isUSD ? 'text-emerald-600 border-emerald-200 focus:border-emerald-500' : 'text-blue-600 border-blue-200 focus:border-blue-500';
-
-    const row = document.createElement('div');
-    row.className = 'denom-row grid grid-cols-[1.2fr_1.2fr_1fr_auto] gap-2 px-3 py-1.5 items-center bg-slate-50 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700';
-    row.innerHTML = `
-        <div class="relative">
-            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-black ${isUSD ? 'text-emerald-500' : 'text-blue-500'}">${symbol}</span>
-            <input type="number" min="0" step="1" value="${defaultVal || ''}" placeholder="Valor"
-                class="denom-val w-full pl-6 pr-2 py-1.5 bg-white dark:bg-slate-800 border rounded-lg text-xs font-black text-slate-800 dark:text-white outline-none transition-all text-center ${colorClass}"
-                oninput="calcularCuadre()">
-        </div>
-        <div class="flex items-center gap-1">
-            <span class="text-xs text-slate-400 font-semibold">×</span>
-            <input type="number" min="0" step="1" value="${defaultQty || ''}" placeholder="Cant."
-                class="denom-qty w-full px-2 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-black text-slate-800 dark:text-white outline-none focus:border-brand-500 transition-all text-center"
-                oninput="calcularCuadre()">
-        </div>
-        <span class="denom-subtotal text-xs font-black ${isUSD ? 'text-emerald-600' : 'text-blue-600'} text-right">${isUSD ? '$0.00' : 'Bs 0'}</span>
-        <button type="button" onclick="this.closest('.denom-row').remove(); calcularCuadre();"
-            class="w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-500 flex items-center justify-center transition-all shrink-0 text-xs">
-            <i class="fas fa-times"></i>
-        </button>
-    `;
-    container.appendChild(row);
-    if (!defaultVal) row.querySelector('.denom-val')?.focus();
-    else if (!defaultQty) row.querySelector('.denom-qty')?.focus();
-};
-
-// ── addPaymentToList (Pagos Mixtos en checkout) ──
-window.addPaymentToList = function() {
-    const method = checkoutMethod;
-    if (!method) {
-        alert('Selecciona un método de pago antes de agregar.');
-        return;
-    }
-
-    const input = document.getElementById('amount-received');
-    const received = parseFloat(input?.value) || 0;
-    if (received <= 0) {
-        alert('Ingresa un monto mayor a cero para agregar el pago.');
-        return;
-    }
-
-    if (!window.mixedPayments) window.mixedPayments = [];
-
-    const exchangeRate = (settings.exchangeRate && settings.exchangeRate > 0) ? settings.exchangeRate : 1;
-    const eurToUsd = _getEURtoUSDRate();
-
-    let usdAmount = received;
-    let currencySymbol = '$';
-    let formattedEntered = formatUSD(received);
-
-    if (method === 'cash-ves' || method === 'pago-movil' || method === 'card-ves' || method === 'transferencia') {
-        usdAmount = received / exchangeRate;
-        currencySymbol = 'Bs';
-        formattedEntered = formatVES(received);
-    } else if (method === 'cash-eur') {
-        usdAmount = received * eurToUsd;
-        currencySymbol = '€';
-        formattedEntered = formatEUR(received);
-    }
-
-    const methodNames = {
-        'cash-usd': 'Efectivo USD',
-        'cash-ves': 'Efectivo Bs',
-        'cash-eur': 'Efectivo EUR',
-        'pago-movil': 'Pago Móvil',
-        'transferencia': 'Transferencia',
-        'card-ves': 'Punto de Venta'
-    };
-
-    window.mixedPayments.push({
-        method: method,
-        label: methodNames[method] || method,
-        rawAmount: received,
-        formattedEntered: formattedEntered,
-        currencySymbol: currencySymbol,
-        usdAmount: usdAmount,
-        pmRef: method === 'pago-movil' ? (document.getElementById('pm-ref')?.value || '') : ''
-    });
-
-    renderMixedPaymentsList();
-    if (input) input.value = '';
-    validatePayment();
-};
-
-window.renderMixedPaymentsList = function() {
-    const list = document.getElementById('mixed-payments-list');
-    if (!list) return;
-    list.innerHTML = '';
-    if (!window.mixedPayments || window.mixedPayments.length === 0) return;
-
-    window.mixedPayments.forEach((p, idx) => {
-        const item = document.createElement('div');
-        item.className = 'flex items-center justify-between px-3.5 py-2.5 bg-slate-50 rounded-2xl border border-slate-200 shadow-sm';
-        item.innerHTML = `
-            <div class="flex items-center gap-2">
-                <span class="text-xs font-black text-slate-800">${p.label}</span>
-                ${p.pmRef ? `<span class="text-[9px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-md">#${p.pmRef}</span>` : ''}
-            </div>
-            <div class="flex items-center gap-2">
-                <div class="text-right">
-                    <span class="text-xs font-black text-slate-800 block">${p.formattedEntered}</span>
-                    ${p.currencySymbol !== '$' ? `<span class="text-[10px] font-bold text-emerald-600 block">(${formatUSD(p.usdAmount)})</span>` : ''}
-                </div>
-                <button type="button" onclick="removeMixedPayment(${idx})" class="w-6 h-6 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-500 flex items-center justify-center text-xs transition-all shrink-0">
-                    <i class="fas fa-times"></i>
-                </button>
-            </div>
-        `;
-        list.appendChild(item);
-    });
-};
-
-window.removeMixedPayment = function(idx) {
-    if (!window.mixedPayments) return;
-    window.mixedPayments.splice(idx, 1);
-    renderMixedPaymentsList();
-    validatePayment();
-};
-
+// [Limpieza] Funciones duplicadas de checkout/mixto removidas (ver initCheckout)
 
 // ==========================================
 // ARQUEO DE CAJA (Conteo sin cerrar turno)

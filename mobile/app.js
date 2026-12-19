@@ -2,7 +2,7 @@
 
 // Compatibility polyfill
 if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {
-    AbortSignal.timeout = function(ms) {
+    AbortSignal.timeout = function (ms) {
         const controller = new AbortController();
         setTimeout(() => controller.abort(), ms);
         return controller.signal;
@@ -22,13 +22,13 @@ let connectionLock = false;
 let isOffline = !navigator.onLine;
 
 let paymentData = {
-    pmBank: 'Banesco (0134)',
-    pmPhone: '04142497920',
-    pmCi: '32447974',
-    zelleEmail: 'pagos@tienda.com',
-    zelleName: 'Inversiones Tienda',
-    bankDetails: '0134-0000-00-0000000000',
-    orderWhatsApp: '584142497920'
+    pmBank: '',
+    pmPhone: '',
+    pmCi: '',
+    zelleEmail: '',
+    zelleName: '',
+    bankDetails: '',
+    orderWhatsApp: ''
 };
 
 // Cargar caché previo
@@ -37,22 +37,22 @@ try {
     if (cached && cached !== 'undefined' && cached !== 'null') {
         products = JSON.parse(cached) || [];
     }
-} catch(e) {}
+} catch (e) { }
 
 try {
     const cachedCart = localStorage.getItem('pos_mobile_cart');
     if (cachedCart) cart = JSON.parse(cachedCart) || [];
-} catch(e) {}
+} catch (e) { }
 
 try {
     const cachedRate = localStorage.getItem('pos_mobile_rate');
     if (cachedRate) exchangeRate = parseFloat(cachedRate) || 42.50;
-} catch(e) {}
+} catch (e) { }
 
 try {
     const cachedPay = localStorage.getItem('pos_mobile_payment_data');
     if (cachedPay) paymentData = Object.assign(paymentData, JSON.parse(cachedPay));
-} catch(e) {}
+} catch (e) { }
 
 // Banner de Estado
 const statusBanner = document.createElement('div');
@@ -76,72 +76,149 @@ function updateStatus(text, colorClass, hideAfter = 0) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// CONEXIÓN SOCKET.IO
+// CONEXIÓN HÍBRIDA CLOUD-FIRST (Supabase + Socket.IO LAN opcional)
 // ─────────────────────────────────────────────────────────────
+const MOBILE_SUPA_URL = 'https://effgvevvnfzcuvtulyvs.supabase.co';
+const MOBILE_SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVmZmd2ZXZ2bmZ6Y3V2dHVseXZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY5NTg0MzgsImV4cCI6MjA5MjUzNDQzOH0.0WzyJcGCuGYfJAIE9g1Gxcm5G4thooHxDV0a4D5jMVk';
+
+function _resolveMobileStoreSlug() {
+    try {
+        const qp = new URLSearchParams(window.location.search);
+        const qStore = qp.get('store') || qp.get('tienda');
+        if (qStore) {
+            localStorage.setItem('pos_business_id', qStore);
+            localStorage.setItem('cf_tienda_id', qStore);
+            return qStore;
+        }
+    } catch (_) { }
+    const host = (window.location.hostname || '').toLowerCase();
+    const parts = host.split('.');
+    if (parts.length >= 3 && !/^\d+$/.test(parts[0]) && !['www', 'app', 'cajafresh'].includes(parts[0])) {
+        return parts[0];
+    }
+    return localStorage.getItem('cf_tienda_id') || localStorage.getItem('pos_business_id') || 'store_mviwwhbe';
+}
+
+async function loadCatalogFromSupabase(storeSlug) {
+    try {
+        const headers = { apikey: MOBILE_SUPA_KEY, Authorization: `Bearer ${MOBILE_SUPA_KEY}` };
+        const [storeRows, snapRows, prodRows] = await Promise.all([
+            fetch(`${MOBILE_SUPA_URL}/rest/v1/stores?id=eq.${encodeURIComponent(storeSlug)}&select=id,name,brand_name`, { headers, signal: AbortSignal.timeout(6000) }).then(r => r.ok ? r.json() : []).catch(() => []),
+            fetch(`${MOBILE_SUPA_URL}/rest/v1/store_snapshots?store_id=eq.${encodeURIComponent(storeSlug)}&select=exchange_rate&order=timestamp.desc&limit=1`, { headers, signal: AbortSignal.timeout(6000) }).then(r => r.ok ? r.json() : []).catch(() => []),
+            fetch(`${MOBILE_SUPA_URL}/rest/v1/store_products?store_id=eq.${encodeURIComponent(storeSlug)}&select=id,product_id,name,price,stock,category,price_ves,img_url,price_eur,promo_price,variants&limit=500`, { headers, signal: AbortSignal.timeout(6000) }).then(r => r.ok ? r.json() : []).catch(() => [])
+        ]);
+
+        if (Array.isArray(snapRows) && snapRows[0] && parseFloat(snapRows[0].exchange_rate) > 0) {
+            exchangeRate = parseFloat(snapRows[0].exchange_rate);
+            localStorage.setItem('pos_mobile_rate', exchangeRate.toString());
+        }
+
+        if (Array.isArray(storeRows) && storeRows[0]) {
+            const st = storeRows[0];
+            const brand = st.brand_name || st.name;
+            const titleEl = document.getElementById('mobile-header-title');
+            if (titleEl && brand) titleEl.textContent = brand;
+        }
+
+        if (Array.isArray(prodRows) && prodRows.length > 0) {
+            products = prodRows.map(p => ({
+                id: p.product_id || p.id,
+                name: p.name,
+                category: p.category || 'General',
+                priceUSD: parseFloat(p.price) || 0,
+                price: parseFloat(p.price) || 0,
+                priceVES: parseFloat(p.price_ves) || ((parseFloat(p.price) || 0) * exchangeRate),
+                priceEUR: parseFloat(p.price_eur) || 0,
+                promoPrice: p.promo_price ? parseFloat(p.promo_price) : null,
+                stock: Number(p.stock) || 0,
+                img: p.img_url || '',
+                variants: Array.isArray(p.variants) ? p.variants : []
+            }));
+            localStorage.setItem('pos_mobile_products', JSON.stringify(products));
+            renderCategories();
+            renderProducts();
+            updateRateDisplay();
+            updateStatus('Catálogo Cloud En Línea', 'emerald', 3000);
+            return true;
+        }
+    } catch (e) {
+        console.warn('[Mobile] loadCatalogFromSupabase warning:', e.message);
+    }
+    return false;
+}
+
 async function initConnection() {
     setupDeliveryEvents();
     setupPaymentEvents();
-    updateRateDisplay();
-    updatePaymentUI();
     renderCategories();
     renderProducts();
     updateCartUI();
 
-    const hashParams = new URLSearchParams(window.location.hash.substring(1));
-    const urlOverride = hashParams.get('url');
-    const bidOverride = hashParams.get('bid');
+    const storeSlug = _resolveMobileStoreSlug();
+    let lanConfigLoaded = false;
 
-    let savedServerUrl = localStorage.getItem('pos_server_url') || window.location.origin;
-    if (urlOverride && urlOverride.startsWith('http')) {
-        savedServerUrl = urlOverride;
-        localStorage.setItem('pos_server_url', urlOverride);
-    }
-    if (bidOverride) {
-        localStorage.setItem('pos_business_id', bidOverride);
-    }
-
-    const activeBid = localStorage.getItem('pos_business_id') || 'cajafresh_pos_v2_778899_remote';
-
-    const candidates = [
-        window.location.origin,
-        savedServerUrl,
-        `http://${window.location.hostname}:3000`,
-        'http://192.168.1.37:3000',
-        'http://localhost:3000'
-    ].filter((u, i, self) => u && u.startsWith('http') && self.indexOf(u) === i);
-
-    fetch(`https://ntfy.sh/${activeBid}/json?poll=1&since=12h`, { signal: AbortSignal.timeout(3500) })
-        .then(res => res.text())
-        .then(text => {
-            const lines = text.trim().split('\n');
-            for (let i = lines.length - 1; i >= 0; i--) {
-                const line = lines[i].trim();
-                if (!line) continue;
-                try {
-                    const data = JSON.parse(line);
-                    if (data.message) {
-                        const match = data.message.match(/(https?:\/\/[^\s,]+)/);
-                        if (match && !candidates.includes(match[1])) {
-                            tryConnect(match[1]);
-                            break;
-                        }
-                    }
-                } catch(e) {}
+    // 1. Intentar config rápida LAN (/api/mobile/config si corre dentro del local)
+    try {
+        const cfgRes = await fetch('/api/mobile/config', { signal: AbortSignal.timeout(2500) });
+        if (cfgRes.ok) {
+            lanConfigLoaded = true;
+            const cfg = await cfgRes.json();
+            if (cfg.storeId) {
+                localStorage.setItem('pos_business_id', cfg.storeId);
+                localStorage.setItem('cf_tienda_id', cfg.storeId);
             }
-        }).catch(() => {});
+            if (cfg.exchangeRate) {
+                exchangeRate = parseFloat(cfg.exchangeRate) || exchangeRate;
+                localStorage.setItem('pos_mobile_rate', exchangeRate.toString());
+            }
+            if (cfg.paymentData) {
+                Object.entries(cfg.paymentData).forEach(([k, v]) => {
+                    if (v && String(v).trim()) paymentData[k] = String(v).trim();
+                });
+                localStorage.setItem('pos_mobile_payment_data', JSON.stringify(paymentData));
+            }
+            const titleEl = document.getElementById('mobile-header-title');
+            if (titleEl && cfg.brandName) titleEl.textContent = cfg.brandName;
+        }
+    } catch (_) { /* fuera de LAN: modo Cloud-First */ }
 
-    candidates.forEach(url => tryConnect(url));
+    updateRateDisplay();
+    updatePaymentUI();
+
+    // 2. Cargar catálogo Cloud desde Supabase (especialmente fuera del Wi-Fi local o en dominio propio)
+    loadCatalogFromSupabase(storeSlug);
+
+    // 3. Intentar Socket.IO solo si existe servidor LAN local (nunca consultar ntfy.sh público)
+    if (lanConfigLoaded && typeof window.io === 'function') {
+        const hashParams = new URLSearchParams(window.location.hash.substring(1));
+        const urlOverride = hashParams.get('url');
+        const bidOverride = hashParams.get('bid');
+        let savedServerUrl = localStorage.getItem('pos_server_url') || window.location.origin;
+        if (urlOverride && urlOverride.startsWith('http')) {
+            savedServerUrl = urlOverride;
+            localStorage.setItem('pos_server_url', urlOverride);
+        }
+        if (bidOverride) localStorage.setItem('pos_business_id', bidOverride);
+
+        const candidates = [window.location.origin, savedServerUrl]
+            .filter((u, i, self) => u && u.startsWith('http') && self.indexOf(u) === i);
+        candidates.forEach(url => tryConnect(url));
+    } else if (products.length > 0) {
+        updateStatus('Catálogo Cloud Activo', 'emerald', 2500);
+    }
 }
 
 function tryConnect(url) {
-    if (connectionLock) return;
-    
+    if (connectionLock || typeof window.io !== 'function') return;
+
     const testSocket = io(url, {
-        timeout: 6000,
+        timeout: 5000,
         transports: ['polling', 'websocket'],
         reconnection: true,
-        reconnectionAttempts: 4
+        reconnectionAttempts: 3
     });
+
+    if (!testSocket || typeof testSocket.on !== 'function') return;
 
     testSocket.on('connect', () => {
         if (connectionLock) {
@@ -155,7 +232,7 @@ function tryConnect(url) {
         setupSocketEvents();
     });
 
-    setTimeout(() => { if (!connectionLock) testSocket.close(); }, 8000);
+    setTimeout(() => { if (!connectionLock && typeof testSocket.close === 'function') testSocket.close(); }, 6000);
 }
 
 function setupSocketEvents() {
@@ -231,14 +308,14 @@ function renderCategories() {
     // Si hay productos destacados, agregar pestaña de destacados
     const hasFeatured = products.some(p => p.featured);
     if (hasFeatured) {
-        uniqueCats.splice(1, 0, '⭐ Destacados');
+        uniqueCats.splice(1, 0, 'Destacados');
     }
 
     container.innerHTML = uniqueCats.map(cat => {
         const isActive = cat === currentCategory;
         return `
             <button onclick="selectCategory('${cat}')" 
-                class="cat-btn px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${isActive ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}" 
+                class="cat-btn px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${isActive ? 'bg-[#141413] text-[#F7F6F2]' : 'bg-[#F7F6F2] text-[#57554F] border border-[#E2DFD7] hover:border-[#1D4ED8]'}" 
                 data-category="${cat}">
                 ${cat}
             </button>
@@ -246,7 +323,7 @@ function renderCategories() {
     }).join('');
 }
 
-window.selectCategory = function(cat) {
+window.selectCategory = function (cat) {
     currentCategory = cat;
     const catTitle = document.getElementById('category-title');
     if (catTitle) catTitle.textContent = cat === 'Todos' ? 'Todos los Productos' : cat;
@@ -297,7 +374,7 @@ function renderProducts() {
             matchCategory = (p.category || '').toLowerCase() === currentCategory.toLowerCase();
         }
 
-        const matchSearch = !term || 
+        const matchSearch = !term ||
             (p.name && p.name.toLowerCase().includes(term)) ||
             (p.category && p.category.toLowerCase().includes(term)) ||
             (p.barcode && p.barcode.toLowerCase().includes(term)) ||
@@ -319,9 +396,9 @@ function renderProducts() {
                     ${products.length === 0 ? 'Catálogo Vacío' : 'Sin resultados'}
                 </h4>
                 <p class="text-xs text-slate-400 max-w-xs mb-3">
-                    ${products.length === 0 
-                        ? 'Crea tus productos en la caja y se mostrarán aquí de inmediato.' 
-                        : (searchTerm ? `No hay coincidencias para "${searchTerm}".` : 'No hay productos en esta sección.')}
+                    ${products.length === 0
+                ? 'Crea tus productos en la caja y se mostrarán aquí de inmediato.'
+                : (searchTerm ? `No hay coincidencias para "${searchTerm}".` : 'No hay productos en esta sección.')}
                 </p>
                 ${searchTerm ? `
                     <button onclick="document.getElementById('clear-search-btn').click()" class="px-3.5 py-1.5 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg text-xs font-semibold">
@@ -343,7 +420,7 @@ function renderProducts() {
 function renderProductCard(p) {
     const priceUSD = parseFloat(p.priceUSD || p.price || 0);
     const priceVES = (p.priceVES && parseFloat(p.priceVES) > 0) ? parseFloat(p.priceVES) : (priceUSD * exchangeRate);
-    
+
     const hasStockField = p.stock !== undefined && p.stock !== null;
     const stock = hasStockField ? parseFloat(p.stock) : 999;
     const isOutOfStock = hasStockField && stock <= 0;
@@ -361,14 +438,14 @@ function renderProductCard(p) {
     `;
 
     return `
-        <div class="product-card bg-white rounded-2xl p-3 border border-slate-200/80 shadow-sm flex flex-col justify-between ${isOutOfStock ? 'opacity-50' : ''}">
+        <div class="product-card bg-white rounded-xl p-3 border border-[#E2DFD7] flex flex-col justify-between ${isOutOfStock ? 'opacity-50' : ''}">
             
             <!-- Badges de Stock / Destacado -->
             <div class="h-28 rounded-xl overflow-hidden mb-2.5 bg-slate-50 relative border border-slate-100">
                 <div class="absolute top-2 left-2 z-10 flex flex-col gap-1">
                     ${p.featured ? `
-                        <span class="bg-amber-500 text-slate-950 text-[9px] font-black px-1.5 py-0.5 rounded-md uppercase shadow-sm">
-                            ⭐ TOP
+                        <span class="bg-[#141413] text-[#F7F6F2] text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider">
+                            DESTACADO
                         </span>
                     ` : ''}
                     ${isOutOfStock ? `
@@ -421,11 +498,11 @@ function renderProductCard(p) {
                         Agotado
                     </button>
                 ` : hasFlavors ? `
-                    <button onclick="openFlavorModal('${p.id}')" class="w-full py-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-xl text-xs font-bold transition-all border border-blue-200 active:scale-95 flex items-center justify-center gap-1">
+                    <button onclick="openFlavorModal('${p.id}')" class="w-full py-1.5 bg-[#EFF6FF] hover:bg-[#1D4ED8] text-[#1D4ED8] hover:text-white rounded-lg text-xs font-bold transition-all border border-[#BFDBFE] active:scale-95 flex items-center justify-center gap-1">
                         <i class="fas fa-list-ul text-[9px]"></i> Opciones ${inCartQty > 0 ? `(${inCartQty})` : ''}
                     </button>
                 ` : inCartQty > 0 ? `
-                    <div class="flex items-center justify-between bg-slate-900 rounded-xl p-0.5">
+                    <div class="flex items-center justify-between bg-[#141413] rounded-lg p-0.5">
                         <button onclick="changeQty('${p.id}', -1)" class="w-7 h-7 bg-slate-800 hover:bg-slate-700 rounded-lg text-white font-bold flex items-center justify-center active:scale-90">
                             <i class="fas fa-minus text-[9px]"></i>
                         </button>
@@ -435,7 +512,7 @@ function renderProductCard(p) {
                         </button>
                     </div>
                 ` : `
-                    <button onclick="addToCart('${p.id}')" class="w-full py-1.5 bg-slate-100 hover:bg-slate-900 text-slate-800 hover:text-white rounded-xl text-xs font-bold transition-all border border-slate-200 active:scale-95">
+                    <button onclick="addToCart('${p.id}')" class="w-full py-1.5 bg-[#F7F6F2] hover:bg-[#141413] text-[#141413] hover:text-[#F7F6F2] rounded-lg text-xs font-bold transition-all border border-[#D8D5CC] active:scale-95">
                         + Añadir
                     </button>
                 `}
@@ -448,7 +525,7 @@ function renderProductCard(p) {
 // ─────────────────────────────────────────────────────────────
 // MODAL DE SABORES / SUB-PRODUCTOS
 // ─────────────────────────────────────────────────────────────
-window.openFlavorModal = function(id) {
+window.openFlavorModal = function (id) {
     const product = products.find(p => String(p.id) === String(id));
     if (!product || !product.flavors || product.flavors.length === 0) {
         addToCart(id);
@@ -479,7 +556,7 @@ window.openFlavorModal = function(id) {
     }, 10);
 };
 
-window.closeFlavorModal = function() {
+window.closeFlavorModal = function () {
     const modal = document.getElementById('flavor-modal');
     const overlay = document.getElementById('flavor-overlay');
     const content = document.getElementById('flavor-content');
@@ -490,7 +567,7 @@ window.closeFlavorModal = function() {
     setTimeout(() => { modal.classList.add('invisible'); }, 200);
 };
 
-window.selectProductFlavor = function(id, flavor) {
+window.selectProductFlavor = function (id, flavor) {
     closeFlavorModal();
     addToCart(id, flavor);
 };
@@ -498,7 +575,7 @@ window.selectProductFlavor = function(id, flavor) {
 // ─────────────────────────────────────────────────────────────
 // CARRITO & CONTROL DE STOCK
 // ─────────────────────────────────────────────────────────────
-window.addToCart = function(id, flavor = null) {
+window.addToCart = function (id, flavor = null) {
     const product = products.find(p => String(p.id) === String(id));
     if (!product) return;
 
@@ -542,7 +619,7 @@ window.addToCart = function(id, flavor = null) {
     updateCartUI();
 };
 
-window.changeQty = function(id, delta) {
+window.changeQty = function (id, delta) {
     const idx = cart.findIndex(c => String(c.id) === String(id));
     if (idx === -1) return;
 
@@ -613,7 +690,7 @@ function updateCartUI() {
 // ─────────────────────────────────────────────────────────────
 // MODAL DE CESTA
 // ─────────────────────────────────────────────────────────────
-window.openCartModal = function() {
+window.openCartModal = function () {
     renderCartItems();
     const modal = document.getElementById('cart-modal');
     const overlay = document.getElementById('cart-overlay');
@@ -627,7 +704,7 @@ window.openCartModal = function() {
     }, 10);
 };
 
-window.closeCartModal = function() {
+window.closeCartModal = function () {
     const modal = document.getElementById('cart-modal');
     const overlay = document.getElementById('cart-overlay');
     const content = document.getElementById('cart-content');
@@ -730,7 +807,7 @@ function setupPaymentEvents() {
     });
 }
 
-window.calculateCashChange = function() {
+window.calculateCashChange = function () {
     const givenInput = document.getElementById('cash-given-amount');
     const resultBox = document.getElementById('cash-change-result');
     const changeDisplay = document.getElementById('cash-change-amount');
@@ -751,7 +828,7 @@ window.calculateCashChange = function() {
     }
 };
 
-window.openPaymentModal = function() {
+window.openPaymentModal = function () {
     if (cart.length === 0) return;
     closeCartModal();
 
@@ -768,7 +845,7 @@ window.openPaymentModal = function() {
     }, 10);
 };
 
-window.closePaymentModal = function() {
+window.closePaymentModal = function () {
     const modal = document.getElementById('payment-modal');
     const overlay = document.getElementById('payment-overlay');
     const content = document.getElementById('payment-content');
@@ -779,7 +856,7 @@ window.closePaymentModal = function() {
     setTimeout(() => { modal.classList.add('invisible'); }, 200);
 };
 
-window.copyToClipboard = function(text) {
+window.copyToClipboard = function (text) {
     if (!text) return;
     navigator.clipboard.writeText(text).then(() => {
         alert('Copiado: ' + text);
@@ -789,7 +866,7 @@ window.copyToClipboard = function(text) {
 // ─────────────────────────────────────────────────────────────
 // ENVIAR PEDIDO
 // ─────────────────────────────────────────────────────────────
-window.submitOrder = function() {
+window.submitOrder = function () {
     const clientName = (document.getElementById('origin-name')?.value || '').trim();
     if (!clientName) {
         alert('Por favor escribe tu Nombre para registrar la orden.');
@@ -826,7 +903,7 @@ window.submitOrder = function() {
     }
 
     const notes = (document.getElementById('origin-observations')?.value || '').trim();
-    
+
     let ref = '';
     let cashGiven = 0;
     if (selectedPaymentMethod === 'pago_movil') {
@@ -863,11 +940,89 @@ window.submitOrder = function() {
         timestamp: new Date().toISOString()
     };
 
-    if (socket && socket.connected) {
-        socket.emit('new-order', orderData);
-        alert('✅ ¡Pedido recibido con éxito por el comercio!');
+    // Emitir por Socket.IO (POS local) y al mismo tiempo disparar flujo Supabase
+    const emitLocal = () => {
+        if (socket && socket.connected) {
+            socket.emit('new-order', orderData);
+        }
+    };
+
+    // --- Flujo Ecosistema: Supabase + Vigilante + CF-XXXX ---
+    const core = window.CajaFreshClienteCore;
+    if (core && selectedPaymentMethod === 'pago_movil') {
+        const snapshotItems = JSON.parse(JSON.stringify(cart));
+        const buildFallbackWaUrl = () => {
+            const lines = snapshotItems.map(i => `• ${i.qty}x ${i.name} ($${(i.priceUSD * i.qty).toFixed(2)})`).join('\n');
+            const text = `🧾 *COMPROBANTE DE PAGO MÓVIL*\n👤 ${orderData.clientName} (${orderData.clientPhone || '-'})\n💵 Total: $${totalUSD.toFixed(2)} / Bs ${totalVES.toFixed(2)}\n🔢 Ref: ${ref || '-'}\n\n${lines}`;
+            const waPhone = (paymentData.orderWhatsApp || '').replace(/[^0-9]/g, '');
+            return waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
+        };
+
+        // Mostrar overlay con respaldo inmediato a WhatsApp
+        const procDiv = document.createElement('div');
+        procDiv.id = 'cf-processing-overlay';
+        procDiv.style.cssText = 'position:fixed;inset:0;z-index:200;background:rgba(20,20,19,.82);display:flex;align-items:center;justify-content:center;padding:16px;';
+        procDiv.innerHTML = '<div style="background:#FFFFFF;border:1px solid #DFDDD4;border-radius:10px;padding:24px 20px;max-width:320px;width:100%;text-align:center;">' +
+            '<div style="width:36px;height:36px;margin:0 auto 12px;border-radius:6px;background:#141413;color:#F7F6F2;display:flex;align-items:center;justify-content:center;"><i class="fas fa-shield-halved"></i></div>' +
+            '<div style="font-weight:800;font-size:14px;color:#141413;margin-bottom:6px;">Verificando Pago Móvil</div>' +
+            '<div id="cf-proc-msg" style="font-size:11px;color:#6B6860;line-height:1.45;margin-bottom:16px;">El Vigilante está conciliando tu referencia.<br>Recibirás tu código <strong>CF-XXXX</strong> en segundos.</div>' +
+            '<a href="' + buildFallbackWaUrl() + '" target="_blank" style="display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px;background:#059669;color:#FFFFFF;border-radius:6px;font-size:11px;font-weight:800;text-decoration:none;margin-bottom:8px;"><i class="fab fa-whatsapp"></i> Enviar comprobante por WhatsApp</a>' +
+            '<button type="button" onclick="document.getElementById(\'cf-processing-overlay\').remove()" style="width:100%;padding:8px;background:#F7F6F2;border:1px solid #DFDDD4;color:#141413;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">Cerrar</button>' +
+            '</div>';
+        document.body.appendChild(procDiv);
+
+        const montoBs = parseFloat((orderData.totalVES || 0).toFixed(2));
+        const ref4 = (orderData.reference || '').replace(/\D/g, '').slice(-4);
+
+        core.crearPedidoSkipTheLineODelivery({
+            tiendaId: localStorage.getItem('cf_tienda_id') || localStorage.getItem('pos_business_id') || 'store_mviwwhbe',
+            sucursalId: localStorage.getItem('pos_business_id') || 'store_mviwwhbe',
+            clienteId: null,
+            modalidad: orderData.delivery && orderData.delivery.type === 'delivery' ? 'DELIVERY' : 'RETIRO_SIN_COLA',
+            items: orderData.items.map(i => ({
+                producto_id: i.id || i.productId || i.name,
+                nombre: i.name,
+                cantidad: i.qty,
+                precio_usd: parseFloat(i.priceUSD) || 0,
+                precio_bs: parseFloat(i.priceVES) || 0
+            })),
+            montoPagoMovilBs: montoBs,
+            direccionDelivery: orderData.delivery && orderData.delivery.address ? orderData.delivery.address : null,
+            notasCliente: [orderData.notes, orderData.clientPhone ? 'Tel: ' + orderData.clientPhone : '', ref4 ? 'Ref PM: ' + ref4 : ''].filter(Boolean).join(' | ') || null,
+            onPedidoAprobadoConCodigo: (result) => {
+                const overlay = document.getElementById('cf-processing-overlay');
+                if (overlay) overlay.remove();
+                emitLocal();
+                if (window.mostrarCodigoRetiroRapido && result && result.codigoRetiro) {
+                    window.mostrarCodigoRetiroRapido(result.codigoRetiro);
+                } else {
+                    alert('✅ ¡Pago verificado! Tu pedido está en preparación.');
+                }
+            },
+            onCambioEstado: (orden) => {
+                if (orden && orden.estado === 'ESPERANDO_PAGO') {
+                    const txt = document.getElementById('cf-proc-msg');
+                    if (txt) txt.innerHTML = 'Referencia recibida. El Vigilante la está verificando o puedes enviarla directo por WhatsApp.';
+                } else if (orden && orden.estado === 'CANCELADO') {
+                    const overlay = document.getElementById('cf-processing-overlay');
+                    if (overlay) overlay.remove();
+                    alert('❌ El pago no pudo verificarse. Puedes enviarlo por WhatsApp o intentar de nuevo.');
+                }
+            }
+        }).catch((err) => {
+            emitLocal();
+            const txt = document.getElementById('cf-proc-msg');
+            if (txt) txt.innerHTML = 'No pudimos conectar con el verificador en línea. Envía tu comprobante directo por WhatsApp con el botón verde abajo (Ref: <strong>' + (ref4 || orderData.reference || '-') + '</strong>).';
+            console.warn('[Mobile] crearPedidoSkipTheLine error:', err.message);
+        });
     } else {
-        alert('⚠️ Pedido guardado. Te sugerimos enviarlo por WhatsApp para confirmación inmediata.');
+        // Para efectivo u otros métodos: emitir por Socket.IO si hay LAN o sugerir WhatsApp
+        emitLocal();
+        if (socket && socket.connected) {
+            alert('✅ ¡Pedido recibido con éxito por el comercio!');
+        } else {
+            alert('Pedido listo. Presiona "Enviar por WhatsApp" para confirmarlo con la tienda al instante.');
+        }
     }
 
     cart = [];
@@ -877,11 +1032,11 @@ window.submitOrder = function() {
     closePaymentModal();
 };
 
-window.sendOrderViaWhatsApp = function() {
+window.sendOrderViaWhatsApp = function () {
     const clientName = (document.getElementById('origin-name')?.value || '').trim() || 'Cliente';
     const clientPhone = (document.getElementById('origin-phone-global')?.value || '').trim();
     const notes = (document.getElementById('origin-observations')?.value || '').trim();
-    
+
     let ref = '';
     let cashGiven = 0;
     if (selectedPaymentMethod === 'pago_movil') ref = (document.getElementById('origin-ref')?.value || '').trim();
@@ -919,8 +1074,10 @@ window.sendOrderViaWhatsApp = function() {
     msg += `\n💵 *Total USD:* $${totalUSD.toFixed(2)}\n`;
     msg += `🇻🇪 *Total Bs:* Bs ${totalVES.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\n`;
 
-    const targetPhone = (paymentData.orderWhatsApp || '584142497920').replace(/[^0-9]/g, '');
-    const waUrl = `https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`;
+    const targetPhone = (paymentData.orderWhatsApp || '').replace(/[^0-9]/g, '');
+    const waUrl = targetPhone
+        ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
     window.open(waUrl, '_blank');
 };
 
@@ -959,9 +1116,9 @@ async function onScanSuccess(decodedText) {
     }
 }
 
-window.stopScanner = async function() {
+window.stopScanner = async function () {
     if (html5QrCode && html5QrCode.isScanning) {
-        try { await html5QrCode.stop(); html5QrCode.clear(); } catch(e) {}
+        try { await html5QrCode.stop(); html5QrCode.clear(); } catch (e) { }
     }
     const modal = document.getElementById('qr-modal');
     const overlay = document.getElementById('qr-overlay');

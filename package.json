@@ -6,6 +6,9 @@
   "scripts": {
     "start": "set ELECTRON_RUN_AS_NODE=&& electron .",
     "test": "jest --no-cache",
+    "test:flows": "node scripts/test_all_flows.js",
+    "test:ecosistema": "node scripts/test_ecosistema_supabase.js",
+    "check:incidents": "node scripts/check_incidents.js",
     "build": "electron-builder",
     "package": "electron-packager . \"Punto Pila POS\" --platform=win32 --arch=x64 --out=dist --overwrite",
     "publish": "electron-builder -p always"
@@ -79,6 +82,7 @@
     "jest-esbuild": "^0.4.0"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.118.0",
     "adbkit": "^2.11.1",
     "cloudflared": "^0.7.1",
     "cors": "^2.8.6",

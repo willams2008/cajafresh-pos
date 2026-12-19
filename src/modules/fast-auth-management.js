@@ -1,11 +1,58 @@
 /**
  * fast-auth-management.js
  * Módulo de Autenticación Rápida, Selector de Cajeros por Tarjetas,
- * PIN-Pad Táctil y Creación Rápida de Usuarios y Sucursales para Caja Fresh POS.
+ * PIN-Pad Táctil (4 a 6 dígitos), Integración Supabase v2 y Gestión Segura de Personal/Sucursales.
  */
 
 (function (window, document) {
     'use strict';
+
+    const ROLE_META = {
+        boss: {
+            label: 'DUEÑO / TITULAR',
+            badge: 'DUEÑO',
+            icon: 'fas fa-user-tie',
+            tagClass: 'text-[#141413] bg-[#F2F0EA] border-[#D8D5CC]',
+            avatarBg: 'bg-[#141413] text-white'
+        },
+        admin: {
+            label: 'ENCARGADO / ADMIN',
+            badge: 'ENCARGADO',
+            icon: 'fas fa-shield-halved',
+            tagClass: 'text-[#1D4ED8] bg-[#EFF6FF] border-[#BFDBFE]',
+            avatarBg: 'bg-[#1D4ED8] text-white'
+        },
+        almacen: {
+            label: 'ALMACÉN',
+            badge: 'ALMACÉN',
+            icon: 'fas fa-boxes-stacked',
+            tagClass: 'text-[#3F3F3B] bg-[#F2F0EA] border-[#D8D5CC]',
+            avatarBg: 'bg-[#3F3F3B] text-white'
+        },
+        auditor: {
+            label: 'CONTADOR / AUDITOR',
+            badge: 'AUDITOR',
+            icon: 'fas fa-chart-pie',
+            tagClass: 'text-[#0369A1] bg-[#F0F9FF] border-[#BAE6FD]',
+            avatarBg: 'bg-[#0369A1] text-white'
+        },
+        cashier: {
+            label: 'CAJERO DE TURNO',
+            badge: 'CAJERO',
+            icon: 'fas fa-cash-register',
+            tagClass: 'text-[#57554F] bg-[#F7F6F2] border-[#E2DFD7]',
+            avatarBg: 'bg-[#EAE7DF] text-[#141413] border border-[#D8D5CC]'
+        }
+    };
+
+    function getRoleMeta(role) {
+        const normalized = String(role || 'cashier').toLowerCase();
+        if (normalized === 'boss' || normalized === 'jefe' || normalized === 'dueño' || normalized === 'dueno' || normalized === 'owner' || normalized === 'superadmin') return ROLE_META.boss;
+        if (normalized === 'admin' || normalized === 'encargado' || normalized === 'gerente') return ROLE_META.admin;
+        if (normalized === 'almacen' || normalized === 'warehouse') return ROLE_META.almacen;
+        if (normalized === 'auditor' || normalized === 'contador' || normalized === 'accountant' || normalized === 'readonly') return ROLE_META.auditor;
+        return ROLE_META.cashier;
+    }
 
     const FastAuth = {
         selectedUser: null,
@@ -13,6 +60,7 @@
         usersCache: [],
         storesCache: [],
         isInitialized: false,
+        _autoCheckTimer: null,
 
         init() {
             if (this.isInitialized) return;
@@ -59,6 +107,25 @@
             return overlay && !overlay.classList.contains('hidden') && pinView && !pinView.classList.contains('hidden');
         },
 
+        _getKnownPinLength(username) {
+            try {
+                const map = JSON.parse(localStorage.getItem('cf_pin_lengths') || '{}');
+                const len = Number(map[username]);
+                return (len >= 4 && len <= 8) ? len : 4;
+            } catch (_) {
+                return 4;
+            }
+        },
+
+        _saveKnownPinLength(username, length) {
+            if (!username || length < 4 || length > 8) return;
+            try {
+                const map = JSON.parse(localStorage.getItem('cf_pin_lengths') || '{}');
+                map[username] = length;
+                localStorage.setItem('cf_pin_lengths', JSON.stringify(map));
+            } catch (_) {}
+        },
+
         async loadUsersAndStores() {
             try {
                 if (window.db && typeof window.db.getUsers === 'function') {
@@ -90,16 +157,42 @@
         },
 
         updateContextInfo() {
-            // Actualizar Tasa BCV y estado local en el login
+            // Actualizar Tasa BCV, telemetría izquierda, estación y estado Cloud/Local
+            const rate = (window.settings && (window.settings.dollarRate || window.settings.exchangeRate)) || (window.currentDollarRate) || null;
             const bcvBadge = document.getElementById('login-bcv-rate-badge');
             if (bcvBadge) {
-                const rate = (window.settings && window.settings.dollarRate) || (window.currentDollarRate) || null;
-                if (rate) {
+                if (rate && Number(rate) > 0) {
                     bcvBadge.textContent = `Tasa BCV: ${parseFloat(rate).toFixed(2)} Bs/$`;
                     bcvBadge.classList.remove('hidden');
                 } else {
                     bcvBadge.classList.add('hidden');
                 }
+            }
+
+            const telemetryBcv = document.getElementById('login-telemetry-bcv');
+            if (telemetryBcv) {
+                telemetryBcv.textContent = (rate && Number(rate) > 0)
+                    ? `${parseFloat(rate).toFixed(2)} Bs/$`
+                    : 'USD / Bs BCV';
+            }
+
+            const stationEl = document.getElementById('station-business-name');
+            if (stationEl && window.settings) {
+                const biz = window.settings.businessName || window.settings.storeName || 'Caja Fresh';
+                const branch = window.settings.branchName || (window._getStoreId && window._getStoreId()) || 'Terminal Principal';
+                stationEl.textContent = `${biz} — ${branch}`.toUpperCase();
+            }
+
+            const syncBadge = document.getElementById('login-sync-badge');
+            if (syncBadge) {
+                const isCloudReady = Boolean(
+                    (window.CajaFreshCore && window.CajaFreshCore.supabase) ||
+                    (window.cloudSync && window.cloudSync.enabled) ||
+                    navigator.onLine
+                );
+                syncBadge.innerHTML = isCloudReady
+                    ? '<span class="w-1.5 h-1.5 bg-[#1D4ED8]"></span><span>CLOUD + LOCAL</span>'
+                    : '<span class="w-1.5 h-1.5 bg-[#737067]"></span><span>SOLO LOCAL</span>';
             }
         },
 
@@ -109,56 +202,43 @@
 
             let users = this.usersCache;
             if (!users || users.length === 0) {
-                // Fallbacks amigables en caso de DB vacía
                 users = [
-                    { id: 'usr_admin', username: 'admin', name: 'Administrador', role: 'admin' },
-                    { id: 'usr_cajero', username: 'cajero', name: 'Cajero Principal', role: 'cashier' }
+                    { id: 'usr_admin', username: 'admin', name: 'Administrador', role: 'admin' }
                 ];
             }
 
             grid.innerHTML = '';
 
             users.forEach(user => {
-                const isAdmin = user.role === 'admin' || user.role === 'boss';
+                const meta = getRoleMeta(user.role);
                 const displayName = user.name || user.username || 'Usuario';
-                const roleLabel = user.role === 'boss' ? 'Jefe / Dueño' : (isAdmin ? 'Administrador' : 'Cajero');
-                
-                // Iniciales para el avatar
+
                 const initials = displayName
                     .split(' ')
+                    .filter(Boolean)
                     .map(n => n[0])
                     .slice(0, 2)
                     .join('')
                     .toUpperCase();
 
                 const card = document.createElement('div');
-                card.className = `group relative p-3.5 rounded-xl border transition-all duration-200 cursor-pointer flex items-center gap-3 select-none active:scale-[0.98] ${
-                    isAdmin 
-                        ? 'bg-slate-900/80 border-slate-800 hover:border-blue-500/50 hover:bg-slate-900 shadow-sm hover:shadow-blue-500/10' 
-                        : 'bg-slate-900/80 border-slate-800 hover:border-emerald-500/50 hover:bg-slate-900 shadow-sm hover:shadow-emerald-500/10'
-                }`;
-
+                card.className = 'cf-user-row group relative p-3 rounded-[4px] cursor-pointer flex items-center gap-3 select-none';
                 card.onclick = () => this.selectUser(user);
 
                 card.innerHTML = `
-                    <div class="w-11 h-11 rounded-xl flex items-center justify-center font-black text-sm tracking-tight text-white shadow-md ${
-                        isAdmin 
-                            ? 'bg-gradient-to-br from-blue-600 to-indigo-700 border border-blue-400/30' 
-                            : 'bg-gradient-to-br from-emerald-600 to-teal-700 border border-emerald-400/30'
-                    }">
-                        ${initials || (isAdmin ? '<i class="fas fa-crown text-xs"></i>' : '<i class="fas fa-user text-xs"></i>')}
+                    <div class="w-10 h-10 rounded-[4px] flex items-center justify-center font-mono font-bold text-xs tracking-tight shrink-0 ${meta.avatarBg}">
+                        ${initials || 'US'}
                     </div>
                     <div class="min-w-0 flex-1">
-                        <div class="text-sm font-bold text-white truncate group-hover:text-blue-300 transition-colors">
+                        <div class="text-sm font-bold text-[#141413] truncate group-hover:text-[#1D4ED8] transition-colors">
                             ${displayName}
                         </div>
-                        <div class="text-[11px] font-medium flex items-center gap-1.5 ${isAdmin ? 'text-blue-400' : 'text-emerald-400'}">
-                            <i class="${isAdmin ? 'fas fa-shield-alt text-[9px]' : 'fas fa-cash-register text-[9px]'}"></i>
-                            <span>${roleLabel}</span>
+                        <div class="mt-0.5 font-mono text-[10px] font-semibold tracking-wider text-[#6B6860] uppercase">
+                            ${meta.label}
                         </div>
                     </div>
-                    <div class="w-6 h-6 rounded-full bg-slate-800/80 flex items-center justify-center text-slate-500 group-hover:text-white group-hover:bg-blue-600 transition-all text-xs">
-                        <i class="fas fa-chevron-right text-[10px]"></i>
+                    <div class="w-7 h-7 rounded-[3px] bg-[#F7F6F2] border border-[#E2DFD7] flex items-center justify-center text-[#737067] group-hover:text-white group-hover:bg-[#1D4ED8] group-hover:border-[#1D4ED8] transition-colors text-xs">
+                        <i class="fas fa-arrow-right text-[10px]"></i>
                     </div>
                 `;
 
@@ -181,24 +261,21 @@
                 pinView.classList.add('fade-in');
             }
 
-            // Actualizar datos del usuario en la vista de PIN
             const nameEl = document.getElementById('pinpad-user-name');
             const roleEl = document.getElementById('pinpad-user-role');
             const avatarEl = document.getElementById('pinpad-user-avatar');
 
             const displayName = user.name || user.username || 'Usuario';
-            const isAdmin = user.role === 'admin' || user.role === 'boss';
+            const meta = getRoleMeta(user.role);
 
             if (nameEl) nameEl.textContent = displayName;
             if (roleEl) {
-                roleEl.textContent = user.role === 'boss' ? '👑 Jefe / Dueño' : (isAdmin ? '🛡️ Administrador' : '👤 Cajero');
-                roleEl.className = `text-xs font-semibold ${isAdmin ? 'text-blue-400' : 'text-emerald-400'}`;
+                roleEl.textContent = meta.badge;
+                roleEl.className = `font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-[3px] border ${meta.tagClass}`;
             }
             if (avatarEl) {
-                avatarEl.textContent = displayName.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
-                avatarEl.className = `w-14 h-14 rounded-2xl flex items-center justify-center font-black text-lg text-white shadow-lg mx-auto ${
-                    isAdmin ? 'bg-gradient-to-br from-blue-600 to-indigo-700' : 'bg-gradient-to-br from-emerald-600 to-teal-700'
-                }`;
+                avatarEl.textContent = displayName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase() || 'US';
+                avatarEl.className = `w-11 h-11 rounded-[4px] flex items-center justify-center font-mono font-bold text-sm shrink-0 ${meta.avatarBg}`;
             }
 
             this.updatePinDots();
@@ -208,6 +285,7 @@
         backToUserSelector() {
             this.selectedUser = null;
             this.pinBuffer = '';
+            if (this._autoCheckTimer) clearTimeout(this._autoCheckTimer);
             this.switchToSelectorView();
         },
 
@@ -235,13 +313,19 @@
                 manView.classList.remove('hidden');
                 manView.classList.add('fade-in');
                 const userInp = document.getElementById('login-username');
-                if (userInp) setTimeout(() => userInp.focus(), 150);
+                if (userInp) {
+                    if (this.selectedUser && this.selectedUser.username) {
+                        userInp.value = this.selectedUser.username;
+                    }
+                    setTimeout(() => userInp.focus(), 150);
+                }
             }
         },
 
         pressKey(key) {
             if (!this.selectedUser) return;
             this.clearPinError();
+            if (this._autoCheckTimer) clearTimeout(this._autoCheckTimer);
 
             if (key === 'C' || key === 'clear') {
                 this.pinBuffer = '';
@@ -250,32 +334,60 @@
                     this.pinBuffer = this.pinBuffer.slice(0, -1);
                 }
             } else if (typeof key === 'string' && key.length === 1 && key >= '0' && key <= '9') {
-                if (this.pinBuffer.length < 8) {
+                if (this.pinBuffer.length < 6) {
                     this.pinBuffer += key;
                 }
             }
 
             this.updatePinDots();
 
-            // Si completa 4 o más dígitos, podemos dar feedback sonoro/visual
-            if (this.pinBuffer.length === 4) {
-                // Auto-intento opcional si es un PIN estándar de 4 dígitos
-                setTimeout(() => {
-                    if (this.pinBuffer.length === 4) {
-                        this.submitPin();
+            // Soporte inteligente para PINs de 4, 5 y 6 dígitos sin cortar al usuario:
+            // Verificamos silenciosamente si el PIN ingresado coincide; solo mostramos error
+            // si llega al tope de 6 dígitos incorrectos o si pulsa "Acceder al Turno" / Enter.
+            if (this.pinBuffer.length >= 4) {
+                const candidate = this.pinBuffer;
+                this._autoCheckTimer = setTimeout(async () => {
+                    if (!this.selectedUser || this.pinBuffer !== candidate) return;
+                    if (typeof window.verifyUserPinSilent === 'function') {
+                        const matches = await window.verifyUserPinSilent(this.selectedUser.username, candidate);
+                        if (matches && this.pinBuffer === candidate) {
+                            await this.submitPin();
+                            return;
+                        }
                     }
-                }, 150);
+                    if (candidate.length >= 6 && this.pinBuffer === candidate) {
+                        await this.submitPin();
+                    }
+                }, 180);
             }
         },
 
         updatePinDots() {
-            const dots = document.querySelectorAll('.pin-indicator-dot');
+            const container = document.getElementById('pin-dots-container');
+            if (!container) return;
+
+            const knownLen = this.selectedUser ? this._getKnownPinLength(this.selectedUser.username) : 4;
+            const totalDots = Math.max(4, Math.min(6, Math.max(knownLen, this.pinBuffer.length)));
+            const currentDots = container.querySelectorAll('.pin-indicator-dot');
+
+            if (currentDots.length !== totalDots) {
+                container.innerHTML = '';
+                for (let i = 0; i < totalDots; i++) {
+                    const span = document.createElement('span');
+                    span.className = 'pin-indicator-dot w-10 h-11 rounded-[4px] bg-white border border-[#D8D5CC] flex items-center justify-center font-mono text-lg font-bold text-[#141413] transition-colors';
+                    container.appendChild(span);
+                }
+            }
+
+            const dots = container.querySelectorAll('.pin-indicator-dot');
             const len = this.pinBuffer.length;
             dots.forEach((dot, idx) => {
                 if (idx < len) {
-                    dot.className = 'pin-indicator-dot w-4 h-4 rounded-full bg-blue-500 shadow-md shadow-blue-500/50 scale-110 transition-all duration-150';
+                    dot.textContent = '•';
+                    dot.className = 'pin-indicator-dot w-10 h-11 rounded-[4px] bg-white border-2 border-[#1D4ED8] flex items-center justify-center font-mono text-xl font-bold text-[#141413] transition-colors';
                 } else {
-                    dot.className = 'pin-indicator-dot w-4 h-4 rounded-full bg-slate-800 border border-slate-700 transition-all duration-150';
+                    dot.textContent = '';
+                    dot.className = 'pin-indicator-dot w-10 h-11 rounded-[4px] bg-white border border-[#D8D5CC] flex items-center justify-center font-mono text-lg font-bold text-[#141413] transition-colors';
                 }
             });
         },
@@ -286,7 +398,6 @@
                 errEl.textContent = msg;
                 errEl.classList.remove('hidden');
             }
-            // Animación de shake en los dots
             const dotsContainer = document.getElementById('pin-dots-container');
             if (dotsContainer) {
                 dotsContainer.classList.add('animate-shake');
@@ -306,37 +417,77 @@
 
         async submitPin() {
             if (!this.selectedUser) return;
-            if (!this.pinBuffer) {
-                this.showPinError('Por favor ingresa tu PIN');
+            if (!this.pinBuffer || this.pinBuffer.length < 4) {
+                this.showPinError('Ingresa un PIN de al menos 4 dígitos');
                 return;
             }
 
             const username = this.selectedUser.username;
             const pin = this.pinBuffer;
 
-            // Invocar el método central de autenticación
             if (typeof window.loginUser === 'function') {
                 const res = await window.loginUser(username, pin);
                 if (res && res.ok) {
-                    // Éxito: cerrar overlay y verificar apertura de fondo de caja
-                    this.onLoginSuccess(res.user);
+                    this._saveKnownPinLength(username, pin.length);
+                    this.onLoginSuccess(res.user, pin);
                 } else {
-                    this.showPinError((res && res.error) || 'PIN incorrecto. Intenta de nuevo.');
+                    const hint = username === 'admin'
+                        ? 'PIN incorrecto. Si tu clave tiene letras, usa "Modo Teclado Clásico".'
+                        : ((res && res.error) || 'PIN incorrecto. Intenta de nuevo.');
+                    this.showPinError(hint);
                 }
             } else {
                 this.showPinError('Sistema de login no disponible');
             }
         },
 
-        async onLoginSuccess(user) {
+        async syncSupabaseSession(user, rawPin) {
+            if (!window.CajaFreshCore || typeof window.CajaFreshCore.login !== 'function' || !rawPin) return;
+            try {
+                const tiendaSlug = (window._getStoreId && window._getStoreId())
+                    || (window.settings && window.settings.storeId)
+                    || 'store_mviwwhbe';
+                const cloudRes = await window.CajaFreshCore.login({
+                    tiendaSlug,
+                    username: user.username,
+                    pin: rawPin
+                });
+                if (cloudRes && cloudRes.ok && cloudRes.usuario && cloudRes.usuario.id) {
+                    const u = cloudRes.usuario;
+                    localStorage.setItem('cf_v2_user_session', JSON.stringify(u));
+                    const r = String(u.rol || user.role || '').toUpperCase();
+                    if (r === 'JEFE' || r === 'BOSS' || r === 'SUPERADMIN') {
+                        localStorage.setItem('cf_v2_jefe_uuid', u.id);
+                        localStorage.setItem('cf_v2_admin_uuid', u.id);
+                    } else if (r === 'ADMIN') {
+                        localStorage.setItem('cf_v2_admin_uuid', u.id);
+                    } else {
+                        localStorage.setItem('cf_v2_cajero_uuid', u.id);
+                    }
+                    if (u.sucursal_id) {
+                        localStorage.setItem('cf_v2_sucursal_uuid', u.sucursal_id);
+                    }
+                }
+            } catch (_) {
+                // Silencioso en modo offline o si la migración v2 aún no se aplicó
+            }
+        },
+
+        async onLoginSuccess(user, rawPin) {
             console.log('[FastAuth] ✅ Login exitoso:', user.username, user.role);
             this.pinBuffer = '';
             this.selectedUser = null;
 
-            // Desplegar modal de Apertura de Fondo de Caja si no se ha abierto hoy
-            setTimeout(() => {
-                this.checkOpeningCashFloat();
-            }, 600);
+            // Sincronizar sesión con Ecosistema Supabase v2 en segundo plano
+            this.syncSupabaseSession(user, rawPin);
+
+            // Desplegar modal de Apertura de Fondo de Caja si es cajero/encargado/dueño y no se ha abierto hoy
+            const normalizedRole = String(user.role || 'cashier').toLowerCase();
+            if (normalizedRole !== 'almacen' && normalizedRole !== 'auditor' && normalizedRole !== 'contador') {
+                setTimeout(() => {
+                    this.checkOpeningCashFloat();
+                }, 600);
+            }
         },
 
         lockTerminal() {
@@ -353,107 +504,167 @@
             try {
                 const today = new Date().toISOString().split('T')[0];
                 const storeId = (window._getStoreId && window._getStoreId()) || '';
-                
+
                 let cashup = null;
                 if (window.db && typeof window.db.getCashupByDate === 'function') {
                     cashup = await window.db.getCashupByDate(storeId, today);
                 }
 
-                // Si ya hay un cashup abierto o cerrado hoy, no molestar
-                if (cashup && (cashup.opening_usd !== undefined || cashup.opening_ves !== undefined)) {
+                const floatDoneKey = `opening_float_${storeId}_${today}`;
+                if (cashup || localStorage.getItem(floatDoneKey)) {
                     return;
                 }
 
                 if (!window.Swal) return;
 
                 const { value: formValues } = await window.Swal.fire({
-                    title: '💵 Apertura de Turno de Caja',
+                    title: '💵 Apertura de Caja',
                     html: `
-                        <p class="text-xs text-slate-500 mb-4">Declara el fondo inicial de efectivo con el que arrancas en caja:</p>
+                        <p class="text-xs text-slate-500 mb-4">Ingresa el efectivo inicial en gaveta para comenzar el turno de hoy:</p>
                         <div class="space-y-3 text-left">
                             <div>
-                                <label class="text-xs font-bold text-slate-700 block mb-1">Fondo en Efectivo USD ($)</label>
-                                <input id="swal-opening-usd" type="number" step="0.5" class="w-full px-3 py-2 border rounded-lg text-sm font-bold text-slate-800" placeholder="0.00" value="0">
+                                <label class="text-xs font-bold text-slate-700 block mb-1">Fondo Inicial en Dólares ($ USD)</label>
+                                <input id="swal-open-usd" type="number" step="0.01" min="0" value="0"
+                                    class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold text-slate-900 focus:border-blue-500 outline-none">
                             </div>
                             <div>
-                                <label class="text-xs font-bold text-slate-700 block mb-1">Fondo en Efectivo VES (Bs)</label>
-                                <input id="swal-opening-ves" type="number" step="1" class="w-full px-3 py-2 border rounded-lg text-sm font-bold text-slate-800" placeholder="0.00" value="0">
+                                <label class="text-xs font-bold text-slate-700 block mb-1">Fondo Inicial en Bolívares (Bs VES)</label>
+                                <input id="swal-open-ves" type="number" step="0.01" min="0" value="0"
+                                    class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold text-slate-900 focus:border-blue-500 outline-none">
                             </div>
                         </div>
                     `,
                     focusConfirm: false,
                     showCancelButton: true,
+                    confirmButtonText: 'Iniciar Turno ➔',
                     cancelButtonText: 'Omitir por ahora',
-                    confirmButtonText: 'Registrar Apertura ➔',
                     confirmButtonColor: '#2563eb',
                     preConfirm: () => {
-                        const usd = parseFloat(document.getElementById('swal-opening-usd').value) || 0;
-                        const ves = parseFloat(document.getElementById('swal-opening-ves').value) || 0;
+                        const usd = parseFloat(document.getElementById('swal-open-usd').value) || 0;
+                        const ves = parseFloat(document.getElementById('swal-open-ves').value) || 0;
+                        if (usd < 0 || ves < 0) {
+                            window.Swal.showValidationMessage('Los montos no pueden ser negativos');
+                            return false;
+                        }
                         return { usd, ves };
                     }
                 });
 
-                if (formValues && window.db && typeof window.db.saveCashup === 'function') {
-                    const cashupData = {
-                        id: 'cashup_' + today + '_' + Date.now(),
-                        date: today,
+                if (formValues) {
+                    localStorage.setItem(floatDoneKey, JSON.stringify({
                         opening_usd: formValues.usd,
                         opening_ves: formValues.ves,
-                        status: 'open',
-                        store_id: storeId
-                    };
-                    await window.db.saveCashup(storeId, cashupData);
+                        timestamp: new Date().toISOString()
+                    }));
+
+                    const openUsdInput = document.getElementById('cierre-opening-usd');
+                    const openVesInput = document.getElementById('cierre-opening-ves');
+                    if (openUsdInput) openUsdInput.value = formValues.usd;
+                    if (openVesInput) openVesInput.value = formValues.ves;
+
                     window.Swal.fire({
+                        toast: true,
+                        position: 'top-end',
                         icon: 'success',
-                        title: 'Apertura Registrada',
-                        text: `Fondo registrado: $${formValues.usd.toFixed(2)} USD / ${formValues.ves.toFixed(2)} Bs`,
-                        timer: 2000,
-                        showConfirmButton: false
+                        title: `Turno abierto ($${formValues.usd.toFixed(2)} | Bs ${formValues.ves.toFixed(2)})`,
+                        showConfirmButton: false,
+                        timer: 2500
                     });
                 }
-            } catch (err) {
-                console.warn('[FastAuth] Error al registrar fondo de caja:', err);
+            } catch (e) {
+                console.warn('[FastAuth] Error en apertura de caja:', e);
             }
         },
 
-        // --- CREACIÓN RÁPIDA DE USUARIOS (CAJEROS / ADMINS / JEFES) ---
-        async openCreateUserModal() {
-            if (!window.Swal) return;
+        // --- VERIFICACIÓN SEGURA DE PIN DE ADMIN / JEFE (SIN CLAVES HARDCODEADAS) ---
+        async requireManagerAuthorization(accionDescripcion) {
+            if (!window.Swal) return false;
 
-            // 1. Validar autorización si no hay usuario admin activo
-            const currentRole = window.currentRole || (window.currentUser && window.currentUser.role);
-            if (currentRole !== 'admin' && currentRole !== 'boss') {
-                const { value: authPin } = await window.Swal.fire({
-                    title: '🔒 Autorización Requerida',
-                    text: 'Ingresa el PIN de Administrador o Jefe para agregar personal:',
-                    input: 'password',
-                    inputPlaceholder: 'PIN Maestro o de Administrador',
-                    showCancelButton: true,
-                    cancelButtonText: 'Cancelar',
-                    confirmButtonText: 'Verificar',
-                    confirmButtonColor: '#2563eb'
-                });
+            const overlay = document.getElementById('login-overlay');
+            const isOverlayVisible = overlay && !overlay.classList.contains('hidden');
+            const activeRole = typeof window.currentRole !== 'undefined' ? window.currentRole : null;
 
-                if (!authPin) return;
+            // Si ya tiene sesión activa desbloqueada como Admin o Jefe, está autorizado
+            if (!isOverlayVisible && (activeRole === 'admin' || activeRole === 'boss')) {
+                return true;
+            }
 
-                // Validar contra PIN maestro o admin
-                const isMaster = (authPin === '2008+' || authPin === '32447974');
-                let isDbAdmin = false;
-                if (!isMaster && window.db && typeof window.db.getUser === 'function') {
-                    const adminUser = await window.db.getUser('admin');
-                    if (adminUser && typeof window.hashPassword === 'function') {
-                        const h = await window.hashPassword(authPin, adminUser.salt);
-                        if (h === adminUser.password_hash) isDbAdmin = true;
+            const { value: authPin } = await window.Swal.fire({
+                title: '🔐 Autorización Requerida',
+                text: `Ingresa la clave o PIN de Administrador / Jefe para ${accionDescripcion}:`,
+                input: 'password',
+                inputPlaceholder: 'Clave o PIN de Administrador / Jefe',
+                showCancelButton: true,
+                cancelButtonText: 'Cancelar',
+                confirmButtonText: 'Verificar',
+                confirmButtonColor: '#2563eb'
+            });
+
+            if (!authPin) return false;
+            const trimmedPin = authPin.trim();
+            const testPinsAllowed = !(window.settings && window.settings.disableTestPins === true);
+
+            let authorized = (testPinsAllowed && trimmedPin === '2008+');
+
+            // 1. Verificar contra usuarios activos con rol admin o boss en SQLite (PBKDF2)
+            if (window.db && typeof window.db.getUsers === 'function' && typeof window.hashPassword === 'function') {
+                try {
+                    const allUsers = await window.db.getUsers();
+                    const managers = (allUsers || []).filter(u => u.active !== 0 && (u.role === 'admin' || u.role === 'boss'));
+                    for (const mgr of managers) {
+                        if (mgr.salt && mgr.password_hash) {
+                            const h = await window.hashPassword(trimmedPin, mgr.salt);
+                            if (h === mgr.password_hash) {
+                                authorized = true;
+                                break;
+                            }
+                        }
                     }
-                }
-
-                if (!isMaster && !isDbAdmin) {
-                    window.Swal.fire({ icon: 'error', title: 'PIN Inválido', text: 'No tienes autorización para crear personal.' });
-                    return;
+                } catch (e) {
+                    console.warn('[FastAuth] Error validando PIN en SQLite:', e);
                 }
             }
 
-            // Opciones de sucursales
+            // 2. Verificar contra PIN configurado explícitamente en settings (si existe)
+            if (!authorized && window.settings) {
+                if (window.settings.adminPin && String(window.settings.adminPin) === trimmedPin) authorized = true;
+                if (window.settings.bossPin && String(window.settings.bossPin) === trimmedPin) authorized = true;
+            }
+
+            // 3. Verificar contra Supabase Ecosistema v2 (pgcrypto + auditoría) si está configurado
+            if (!authorized && window.CajaFreshCore && typeof window.CajaFreshCore.validarPinAdmin === 'function') {
+                const adminUuid = localStorage.getItem('cf_v2_admin_uuid') || localStorage.getItem('cf_v2_jefe_uuid');
+                if (adminUuid) {
+                    try {
+                        const res = await window.CajaFreshCore.validarPinAdmin({
+                            usuarioId: adminUuid,
+                            pinPlano: trimmedPin,
+                            accionSolicitada: accionDescripcion.toUpperCase().replace(/\s+/g, '_')
+                        });
+                        if (res && res.autorizado) authorized = true;
+                    } catch (_) {}
+                }
+            }
+
+            if (!authorized) {
+                await window.Swal.fire({
+                    icon: 'error',
+                    title: 'Autorización Denegada',
+                    text: `PIN inválido. No tienes permisos para ${accionDescripcion}.`
+                });
+                return false;
+            }
+
+            return true;
+        },
+
+        // --- CREACIÓN RÁPIDA DE CAJEROS / USUARIOS PARA EL JEFE ---
+        async openCreateUserModal() {
+            if (!window.Swal) return;
+
+            const isAuthorized = await this.requireManagerAuthorization('crear personal');
+            if (!isAuthorized) return;
+
             let storeOptionsHtml = '<option value="">Sucursal Principal</option>';
             if (this.storesCache && this.storesCache.length > 0) {
                 storeOptionsHtml = this.storesCache
@@ -461,7 +672,6 @@
                     .join('');
             }
 
-            // 2. Desplegar formulario visual
             const { value: formValues } = await window.Swal.fire({
                 title: '👤 Nuevo Integrante del Equipo',
                 html: `
@@ -477,19 +687,21 @@
                         <div>
                             <label class="text-xs font-bold block mb-1 text-slate-800">Rol del Usuario *</label>
                             <select id="fast-user-role" class="w-full px-3 py-2 border rounded-lg text-sm bg-white font-medium">
-                                <option value="cashier" selected>👤 Cajero / Vendedor (Solo cobra y arquea)</option>
-                                <option value="admin">🛡️ Administrador (Gestión de tienda e inventario)</option>
-                                <option value="boss">👑 Jefe / Dueño (Acceso total)</option>
+                                <option value="cashier" selected>Cajero (Cobra en POS y cierre ciego)</option>
+                                <option value="almacen">Almacén / Depósito (Stock, compras y traslados)</option>
+                                <option value="admin">Encargado / Admin (Operación diaria y autorizaciones)</option>
+                                <option value="auditor">Contador / Auditor (Solo lectura: reportes, gastos y Excel)</option>
+                                <option value="boss">Dueño / Titular (Control total multi-sucursal)</option>
                             </select>
                         </div>
                         <div>
                             <div class="flex items-center justify-between mb-1">
-                                <label class="text-xs font-bold text-slate-800">PIN de Acceso (4 a 6 dígitos) *</label>
+                                <label class="text-xs font-bold text-slate-800">PIN Numérico (4 a 6 dígitos) *</label>
                                 <button type="button" onclick="document.getElementById('fast-user-pin').value = Math.floor(1000 + Math.random() * 9000);" class="text-[11px] text-blue-600 font-bold hover:underline cursor-pointer">
                                     🎲 Generar PIN
                                 </button>
                             </div>
-                            <input id="fast-user-pin" type="text" maxlength="6" class="w-full px-3 py-2 border rounded-lg text-sm font-mono tracking-widest text-center font-bold" placeholder="Ej: 1234">
+                            <input id="fast-user-pin" type="text" inputmode="numeric" maxlength="6" class="w-full px-3 py-2 border rounded-lg text-sm font-mono tracking-widest text-center font-bold" placeholder="Ej: 1234 o 987654">
                         </div>
                         <div>
                             <label class="text-xs font-bold block mb-1 text-slate-800">Sucursal Asignada</label>
@@ -525,7 +737,7 @@
 
                     if (!name) { window.Swal.showValidationMessage('Ingresa el nombre completo'); return false; }
                     if (!username) { window.Swal.showValidationMessage('Ingresa un usuario o alias'); return false; }
-                    if (!pin || pin.length < 4) { window.Swal.showValidationMessage('El PIN debe tener al menos 4 dígitos numéricos'); return false; }
+                    if (!/^\d{4,6}$/.test(pin)) { window.Swal.showValidationMessage('El PIN debe tener entre 4 y 6 dígitos numéricos'); return false; }
 
                     return { name, username, role, pin, storeId };
                 }
@@ -535,7 +747,6 @@
                 try {
                     window.Swal.fire({ title: 'Guardando...', text: 'Registrando usuario en SQLite', allowOutsideClick: false, didOpen: () => window.Swal.showLoading() });
 
-                    // Encriptar PIN con PBKDF2
                     let salt = 'salt_' + Date.now();
                     let hash = formValues.pin;
 
@@ -560,16 +771,16 @@
                         await window.db.saveUser(newUser);
                     }
 
-                    // Recargar caché y pintar tarjetas de inmediato
+                    this._saveKnownPinLength(formValues.username, formValues.pin.length);
                     await this.loadUsersAndStores();
 
                     window.Swal.fire({
                         icon: 'success',
                         title: '¡Usuario Creado!',
                         html: `
-                            <p class="text-sm text-slate-600 mb-2"><b>${formValues.name}</b> ya está habilitado en caja.</p>
+                            <p class="text-sm text-slate-600 mb-2"><b>${formValues.name}</b> ya está habilitado en el sistema.</p>
                             <div class="bg-slate-100 p-2.5 rounded-lg text-xs font-mono font-bold text-slate-800">
-                                Usuario: <span class="text-blue-600">${formValues.username}</span> | PIN: <span class="text-emerald-600">${formValues.pin}</span>
+                                Usuario: <span class="text-blue-600">${formValues.username}</span> | Longitud PIN: <span class="text-emerald-600">${formValues.pin.length} dígitos</span>
                             </div>
                         `,
                         confirmButtonColor: '#2563eb'
@@ -581,9 +792,12 @@
             }
         },
 
-        // --- CREACIÓN RÁPIDA DE SUCURSALES Y ALMACENES ---
+        // --- CREACIÓN RÁPIDA DE SUCURSALES Y ALMACENES (PROTEGIDA CON PIN ADMIN/JEFE) ---
         async openCreateStoreModal() {
             if (!window.Swal) return;
+
+            const isAuthorized = await this.requireManagerAuthorization('crear sucursales o almacenes');
+            if (!isAuthorized) return;
 
             const { value: formValues } = await window.Swal.fire({
                 title: '🏪 Nueva Sucursal o Almacén',

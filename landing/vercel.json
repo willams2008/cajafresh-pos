@@ -1,10 +1,19 @@
 {
   "cleanUrls": true,
+  "redirects": [
+    { "source": "/boss", "destination": "/jefe/", "permanent": true },
+    { "source": "/boss/:path*", "destination": "/jefe/:path*", "permanent": true },
+    { "source": "/jefe", "destination": "/jefe/", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/conectar", "destination": "/conectar.html" },
     { "source": "/descargar", "destination": "/descargar.html" },
     { "source": "/jefe/(.*)", "destination": "/jefe/$1" },
-    { "source": "/boss/(.*)", "destination": "/boss/$1" },
+    { "source": "/mobile", "destination": "/mobile/index.html" },
+    { "source": "/mobile/(.*)", "destination": "/mobile/$1" },
+    { "source": "/shared/(.*)", "destination": "/shared/$1" },
+    { "source": "/vendor/(.*)", "destination": "/vendor/$1" },
+    { "source": "/webfonts/(.*)", "destination": "/webfonts/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

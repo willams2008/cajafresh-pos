@@ -50,7 +50,7 @@ window.Notifications = window.Notifications || {};
         if (analyticsHeader) {
             var quickBtn = document.createElement('button');
             quickBtn.id = 'notif-quick-btn';
-            quickBtn.style.cssText = 'display:inline-flex;align-items:center;gap:6px;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:10px;padding:6px 12px;font-size:13px;color:#475569;cursor:pointer;transition:all 0.2s;';
+            quickBtn.style.cssText = 'display:inline-flex;align-items:center;gap:6px;background:#FFFFFF;border:1px solid #D8D5CC;border-radius:8px;padding:6px 12px;font-size:13px;color:#141413;cursor:pointer;transition:all 0.15s;';
             quickBtn.innerHTML = '<i class="fas fa-bell"></i> <span id="notif-quick-count" style="background:#ef4444;color:#fff;font-size:10px;font-weight:800;min-width:16px;height:16px;line-height:16px;text-align:center;border-radius:999px;padding:0 4px;">0</span>';
             quickBtn.title = 'Notificaciones';
             quickBtn.onclick = function() { NS.togglePanel(); };
@@ -68,11 +68,11 @@ window.Notifications = window.Notifications || {};
 
         panelEl = document.createElement('div');
         panelEl.id = 'notif-panel';
-        panelEl.style.cssText = 'display:none;position:fixed;top:0;right:0;width:340px;height:100vh;background:#fff;box-shadow:-4px 0 20px rgba(0,0,0,0.12);z-index:9999;overflow-y:auto;transition:transform 0.3s ease;';
+        panelEl.style.cssText = 'display:none;position:fixed;top:0;right:0;width:340px;height:100vh;background:#FFFFFF;border-left:1px solid #DFDDD4;box-shadow:-8px 0 28px rgba(20,20,19,0.14);z-index:9999;overflow-y:auto;transition:transform 0.3s ease;';
         panelEl.innerHTML =
-            '<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">' +
-                '<span style="font-weight:700;font-size:14px;color:#1e293b;display:flex;align-items:center;gap:8px;"><i class="fas fa-bell" style="color:#3b82f6;"></i> Notificaciones</span>' +
-                '<button onclick="Notifications.togglePanel()" style="background:none;border:none;cursor:pointer;font-size:16px;color:#94a3b8;padding:4px;""><i class="fas fa-times"></i></button>' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #E2DFD7;background:#F7F6F2;">' +
+                '<span style="font-weight:800;font-size:13px;color:#141413;text-transform:uppercase;letter-spacing:0.05em;display:flex;align-items:center;gap:8px;"><i class="fas fa-bell" style="color:#1D4ED8;"></i> Notificaciones</span>' +
+                '<button onclick="Notifications.togglePanel()" style="background:none;border:none;cursor:pointer;font-size:16px;color:#6B6860;padding:4px;"><i class="fas fa-times"></i></button>' +
             '</div>' +
             '<div id="notif-panel-body" style="padding:12px 16px;">' +
                 '<div style="text-align:center;padding:30px 0;color:#94a3b8;font-size:13px;">Sin notificaciones</div>' +
@@ -221,8 +221,8 @@ window.Notifications = window.Notifications || {};
             return new Date(b.time) - new Date(a.time);
         }).map(function(item, i) {
             var timeAgo = _timeAgo(new Date(item.time));
-            var colorMap = { critical: '#ef4444', warning: '#f59e0b', info: '#6366f1' };
-            var bgMap = { critical: '#fef2f2', warning: '#fffbeb', info: '#eef2ff' };
+            var colorMap = { critical: '#DC2626', warning: '#D97706', info: '#1D4ED8' };
+            var bgMap = { critical: '#FEF2F2', warning: '#FFFBEB', info: '#EFF6FF' };
             var color = colorMap[item.type] || '#64748b';
             var bg = bgMap[item.type] || '#f8fafc';
 

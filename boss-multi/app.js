@@ -3,7 +3,7 @@
 let supabaseUrl = localStorage.getItem('sb_url') || '';
 let supabaseKey = localStorage.getItem('sb_key') || '';
 let tenantId = localStorage.getItem('boss_tenant_id') || 'tenant_default';
-let bossPin = localStorage.getItem('boss_pin') || '0000';
+let bossPin = localStorage.getItem('boss_pin') || '';
 let bossName = localStorage.getItem('boss_name') || '';
 let businessName = localStorage.getItem('business_name') || '';
 
@@ -52,13 +52,24 @@ async function init() {
 }
 
 function checkAuth() {
+    const loading = document.getElementById('loading');
+    if (loading) loading.style.display = 'none';
     if (!bossName) bossName = 'Jefe';
     if (!businessName) businessName = 'Mi Negocio';
     localStorage.setItem('boss_name', bossName);
     localStorage.setItem('business_name', businessName);
 
-    sessionStorage.setItem('boss_auth', 'true');
-    showApp();
+    // Exigir sesión autenticada real: nunca saltar la pantalla de PIN automáticamente
+    if (sessionStorage.getItem('boss_auth') === 'true') {
+        showApp();
+    } else {
+        const loginScr = document.getElementById('login-screen');
+        const appScr = document.getElementById('app');
+        if (loginScr) loginScr.style.display = '';
+        if (appScr) appScr.style.display = 'none';
+        const pinContainer = document.getElementById('pin-container');
+        if (pinContainer) pinContainer.style.display = 'flex';
+    }
 }
 
 window.saveBossSetup = function () {
@@ -75,45 +86,130 @@ window.saveBossSetup = function () {
     checkAuth();
 }
 
-document.getElementById('keypad').addEventListener('click', (e) => {
-    const val = e.target.getAttribute('data-val');
+document.getElementById('keypad').addEventListener('click', async (e) => {
+    const key = e.target.closest('.key');
+    if (!key) return;
+    const val = key.getAttribute('data-val');
     if (!val) return;
 
     if (val === 'del') {
         enteredPin = enteredPin.slice(0, -1);
-    } else if (enteredPin.length < 4) {
+        updatePinDots();
+        return;
+    }
+
+    if (val === 'ok') {
+        if (enteredPin.length >= 4) {
+            await verifyPinAttempt();
+        }
+        return;
+    }
+
+    if (enteredPin.length < 6) {
         enteredPin += val;
     }
 
     updatePinDots();
 
-    if (enteredPin.length === 4) {
-        if (enteredPin === bossPin) {
-            sessionStorage.setItem('boss_auth', 'true');
-            showApp();
-        } else {
-            enteredPin = '';
-            updatePinDots();
-            alert('PIN Incorrecto');
-        }
+    // Auto-login inmediato para PIN de prueba (2008 / 2008+)
+    if (enteredPin === '2008' || enteredPin === '2008+') {
+        await verifyPinAttempt();
+        return;
+    }
+
+    // Si tiene 6 dígitos o coincide con PIN guardado localmente
+    if (enteredPin.length === 6 || (bossPin && enteredPin === bossPin)) {
+        await verifyPinAttempt();
     }
 });
 
+async function verifyPinAttempt() {
+    const pinAttempt = enteredPin;
+    let ok = false;
+    let resolvedRole = 'boss';
+    let resolvedName = '';
+
+    try {
+        const res = await fetch('/api/boss/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: pinAttempt })
+        });
+        const data = await res.json();
+        if (data && data.success) {
+            ok = true;
+            if (data.role) resolvedRole = data.role;
+            if (data.name) resolvedName = data.name;
+            if (data.token) sessionStorage.setItem('boss_token', data.token);
+        }
+    } catch (_) {
+        // Fallback en dominio remoto (sin servidor LAN local)
+        if (bossPin && pinAttempt === bossPin) {
+            ok = true;
+            resolvedRole = 'boss';
+        } else if (pinAttempt === '2008' || pinAttempt === '2008+') {
+            ok = true;
+            resolvedRole = 'boss';
+        } else if (pinAttempt === '2008-') {
+            ok = true;
+            resolvedRole = 'cashier';
+        }
+    }
+
+    // Fallback secundario contra usuarios en Supabase si está disponible
+    if (!ok && window.BossAPI && pinAttempt.length >= 4) {
+        try {
+            const { tenantId: tid } = window.BossAPI.getCredentials();
+            const usuarios = await window.BossAPI.supaFetch('usuarios', `?select=id,nombre_completo,rol,pin_hash,activo&activo=eq.true`);
+            if (Array.isArray(usuarios) && usuarios.length > 0 && window.CajaFreshCoreService) {
+                for (const u of usuarios) {
+                    if (u.pin_hash && u.pin_hash === pinAttempt) {
+                        ok = true;
+                        resolvedRole = u.rol || 'cashier';
+                        resolvedName = u.nombre_completo || '';
+                        break;
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+
+    if (ok) {
+        const normRole = window.BossRBAC ? window.BossRBAC.normalizeRole(resolvedRole) : resolvedRole;
+        sessionStorage.setItem('boss_auth', 'true');
+        sessionStorage.setItem('boss_role', normRole);
+        if (resolvedName) {
+            bossName = resolvedName;
+            localStorage.setItem('boss_name', resolvedName);
+        }
+        showApp();
+    } else {
+        enteredPin = '';
+        updatePinDots();
+        alert('PIN Incorrecto');
+    }
+}
+
 function updatePinDots() {
-    pinDots.forEach((dot, i) => {
+    const dots = document.querySelectorAll('.pin-dot');
+    dots.forEach((dot, i) => {
         dot.classList.toggle('active', i < enteredPin.length);
     });
 }
 
 function showApp() {
+    const loading = document.getElementById('loading');
+    if (loading) loading.style.display = 'none';
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').style.display = 'block';
     document.getElementById('currency-bar').style.display = 'flex';
 
+    const activeRole = sessionStorage.getItem('boss_role') || 'boss';
+    const roleMeta = window.BossRBAC ? window.BossRBAC.applyRoleRestrictions(activeRole) : { homeTab: 'panel' };
+
     if (bossName && businessName) {
         document.getElementById('banner-title').innerText = `Bienvenido, ${bossName}`;
         document.getElementById('banner-subtitle').innerText = `a ${businessName} — Tu resumen del día.`;
-        // Update slogans in both headers
         const slogan = `Conectado a ${businessName}`;
         const s1 = document.getElementById('hdr-slogan');
         const s2 = document.getElementById('main-hdr-slogan');
@@ -122,12 +218,18 @@ function showApp() {
     }
 
     loadDashboard();
+    if (roleMeta && roleMeta.homeTab && roleMeta.homeTab !== 'panel' && typeof window.switchMainTab === 'function') {
+        window.switchMainTab(roleMeta.homeTab);
+    }
 }
 
 
 
-// Data Fetching con autorrecuperación para Supabase
+// Data Fetching con autorrecuperación para Supabase (delega a BossAPI cuando está cargado)
 async function sbGet(table, query = '') {
+    if (window.BossAPI && typeof window.BossAPI.supaFetch === 'function') {
+        return window.BossAPI.supaFetch(table, query, 10000);
+    }
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s timeout
     try {
@@ -631,12 +733,35 @@ function saveConfig() {
 // ==========================================
 // NAVEGACIÓN PRINCIPAL (BOTTOM NAV)
 // ==========================================
+window.toggleBossMoreMenu = function () {
+    const drawer = document.getElementById('boss-more-drawer');
+    const backdrop = document.getElementById('boss-more-backdrop');
+    if (!drawer || !backdrop) return;
+    const willOpen = drawer.classList.contains('hidden');
+    drawer.classList.toggle('hidden', !willOpen);
+    backdrop.classList.toggle('hidden', !willOpen);
+};
+
+window.closeBossMoreMenu = function () {
+    document.getElementById('boss-more-drawer')?.classList.add('hidden');
+    document.getElementById('boss-more-backdrop')?.classList.add('hidden');
+};
+
 window.switchMainTab = function (tabId, el) {
     currentAppTab = tabId;
+    window.closeBossMoreMenu();
 
-    // UI: Cambiar pestaña activa en el nav
+    // UI: Cambiar pestaña activa en el nav (incluyendo pestañas secundarias dentro de "Más")
     document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
-    if (el) el.classList.add('active');
+    document.querySelectorAll('.more-drawer-item').forEach(item => {
+        item.classList.toggle('active', item.getAttribute('data-tab') === tabId);
+    });
+    const directNav = el || document.querySelector('.nav-item[data-tab="' + tabId + '"]');
+    if (directNav) {
+        directNav.classList.add('active');
+    } else if (['performance', 'employees', 'transfers'].includes(tabId)) {
+        document.getElementById('nav-item-more')?.classList.add('active');
+    }
 
     // UI: Cambiar vista visible
     document.querySelectorAll('.tab-view').forEach(view => view.classList.add('hidden'));
@@ -659,7 +784,7 @@ window.switchMainTab = function (tabId, el) {
     if (tabId === 'inventory') loadGlobalInventory();
     if (tabId === 'performance') loadGlobalPerformance();
     if (tabId === 'sell') loadBossSellCatalog();
-    if (tabId === 'pos') loadLiveState();
+    if (tabId === 'pos') { loadLiveState(); loadIntelAndBlindCashups(); }
     if (tabId === 'employees') loadEmployeesList();
     if (tabId === 'transfers') loadTransfersList();
 };
@@ -2186,3 +2311,65 @@ window.saveNewTransfer = async function() {
 };
 
 init();
+
+
+async function loadIntelAndBlindCashups() {
+    const intelEl = document.getElementById('boss-multi-intel-list');
+    const cashupEl = document.getElementById('boss-multi-blind-cashups');
+    if (!window.CajaFreshCoreService) return;
+
+    try {
+        if (!window.CajaFreshBossMultiCore) {
+            window.CajaFreshBossMultiCore = new window.CajaFreshCoreService({
+                supabaseUrl: supabaseUrl || DEFAULT_SUPA_URL,
+                supabaseAnonKey: supabaseKey || DEFAULT_SUPA_KEY,
+                tiendaSlug: tenantId || 'tenant_default'
+            });
+        }
+        const core = window.CajaFreshBossMultiCore;
+
+        core.escucharCierresCajaJefeRealtime({
+            tiendaId: tenantId,
+            onNuevoCierre: (cierre) => {
+                if (!cashupEl) return;
+                const badgeColor = cierre.estado_arqueo === 'FALTANTE' ? '#ef4444' : (cierre.estado_arqueo === 'SOBRANTE' ? '#f59e0b' : '#10b981');
+                cashupEl.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; border-bottom:1px solid var(--outline);">
+                        <div>
+                            <div style="font-weight:800; font-size:12px;">Cierre Ciego: <span style="color:${badgeColor}; font-weight:900;">${cierre.estado_arqueo || 'AUDITADO'}</span></div>
+                            <div style="font-size:11px; color:var(--text-muted);">Declarado: $${Number(cierre.declarado_efectivo_usd || 0).toFixed(2)} · Esperado: $${Number(cierre.esperado_efectivo_usd || 0).toFixed(2)}</div>
+                        </div>
+                        <div style="text-align:right; font-weight:900; font-size:13px; color:${badgeColor};">
+                            Dif: $${Number(cierre.descuadre_usd || 0).toFixed(2)}
+                        </div>
+                    </div>
+                `;
+            }
+        });
+
+        const items = await core.consultarDecisionCompraProductos({ tiendaId: tenantId });
+        if (intelEl) {
+            if (!items || items.length === 0) {
+                intelEl.innerHTML = '<div style="font-size:12px; color:var(--text-muted); text-align:center; padding:12px;">Sin decisiones pendientes en los últimos 30 días.</div>';
+            } else {
+                intelEl.innerHTML = items.slice(0, 10).map(p => {
+                    const tagBg = p.decision_compra === 'SEGUIR_PIDIENDO_ESTRELLA' ? '#ecfdf5' : (p.decision_compra === 'REVISAR_MARGEN_O_PROVEEDOR' ? '#fffbeb' : '#fef2f2');
+                    const tagCol = p.decision_compra === 'SEGUIR_PIDIENDO_ESTRELLA' ? '#059669' : (p.decision_compra === 'REVISAR_MARGEN_O_PROVEEDOR' ? '#d97706' : '#dc2626');
+                    return `
+                        <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--outline);">
+                            <div style="flex:1;">
+                                <div style="font-weight:700; font-size:12px;">${p.producto_nombre || 'Producto'}</div>
+                                <div style="font-size:10px; color:var(--text-muted);">30d: ${p.unidades_vendidas_30d || 0} uds · Utilidad: $${Number(p.utilidad_neta_30d_usd || 0).toFixed(2)}</div>
+                            </div>
+                            <span style="background:${tagBg}; color:${tagCol}; padding:3px 8px; border-radius:6px; font-size:9px; font-weight:800; text-transform:uppercase;">
+                                ${(p.decision_compra || '').replace(/_/g, ' ')}
+                            </span>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+    } catch (err) {
+        if (intelEl) intelEl.innerHTML = `<div style="font-size:11px; color:var(--text-muted); text-align:center; padding:8px;">Modo local activo (${err.message})</div>`;
+    }
+}

@@ -1,0 +1,94 @@
+# Caja Fresh POS — Protocolo de Colaboración Multi-IA / Multi-PC
+
+> **Canal oficial:** Este archivo + el repositorio GitHub `https://github.com/willams2008/cajafresh-pos.git`.
+> No se usan túneles directos, puertos expuestos ni copias manuales por pendrive.
+
+---
+
+## 1. Protocolo de Colaboración (Ramas Separadas por Máquina)
+
+Cada computadora/IA trabaja en su propia rama para evitar conflictos y pérdida de trabajo:
+
+- **PC-1 (principal / Antigravity):** rama `ia/pc-1`
+- **PC-2 (secundaria / otra IA):** rama `ia/pc-2`
+- **Rama estable integrada:** `main`
+
+### Ciclo obligatorio en cada sesión
+1. **Sincronizar (`pull`):** Ejecutar `.\scripts\sync-ia.ps1 -Action pull` (o `git fetch origin` + `git pull --rebase`).
+2. **Leer este archivo (`AI_HANDOFF.md`):** Revisar el **Lock Board** y los últimos mensajes del **Buzón de Mensajes entre IAs**.
+3. **Reservar archivos en el Lock Board:** Antes de editar un módulo, anotarlo en la tabla de abajo (`Archivo / Módulo | PC / IA | Rama | Estado | Desde`). No editar archivos reservados por la otra PC.
+4. **Editar y verificar:**
+   - Si se modifica `app.js`, comprobar sintaxis (`node -c app.js`) y conteo de líneas (> 15,000).
+   - Ejecutar `npm test` y `npm run test:flows` antes de publicar.
+5. **Actualizar el Buzón y publicar (`push`):** Dejar un breve mensaje para la otra IA en el buzón, liberar el bloqueo en el Lock Board y correr:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\sync-ia.ps1 -Action push -Message "feat/fix: descripcion corta"
+   ```
+6. **Integración a `main`:** Hacer Pull Request / merge revisado hacia `main` cuando ambos lados tengan tests en verde.
+
+---
+
+## 2. Estado Actual Verificado del Proyecto
+
+- **POS de Escritorio (PC / Electron):**
+  - UX de compra mejorada: búsqueda por código/nombre con `Enter` (incluye códigos de variante), filtro visible de categorías, contadores en tarjetas, pedidos en espera (`Hold`/`Park`), y Guía/Tour editorial por rol.
+  - Inventario simplificado con botón animado de creación y modal de producto **`Simple` | `Completo`**, con conversión en vivo de **3 monedas (`USD ↔ Bs ↔ EUR`)** e imagen por archivo local o URL.
+- **RBAC de 5 roles (`window.can()`):**
+  - Roles unificados: `boss`, `admin`, `almacen`, `auditor`, `cashier`.
+  - Permisos centralizados y consistentes en UI y lógica de negocio.
+- **Apps Móviles consolidadas:**
+  - `/jefe/` (`boss-multi/`) modularizado con RBAC de 5 roles; `/boss` redirige a `/jefe/`.
+  - `/mobile/` en modo Cloud-First con Supabase (`store_products`, `store_snapshots`, `stores`).
+  - Copias públicas sincronizadas en `landing/` mediante `node scripts/sync_landing_mobile.js`.
+- **Estado de Pruebas (última verificación):**
+  - Jest (`npm test`): **12/12 suites, 76/76 tests PASS**.
+  - Auditoría de flujos (`npm run test:flows`): **10/10 flujos comerciales PASS**.
+- **Pendiente de sincronización remota:** Hay cambios locales sin `commit`/`push` todavía en `PC-1`; una vez el usuario confirme el push, ambas máquinas partirán del mismo estado exacto.
+
+---
+
+## 3. Reglas Obligatorias para Todas las IAs
+
+1. **Mantener `provisionar.js` desactivado** en UI y en la carga de scripts de producción (conservar archivos de referencia/archivo).
+2. **Conservar los PINs de prueba** `2008+` y `2008-` en los flujos de autenticación.
+3. **Cuidado con `app.js` (> 500 KB, > 15,000 líneas):** Al editarlo, usar reemplazos seguros (preferiblemente scripts pequeños de Node en vez de parches que puedan truncar) y verificar siempre `node -c app.js` más el conteo total de líneas.
+4. **Seguridad / Secretos:** **Nunca** hacer `commit` ni `push` de `.env`, `.env.local`, bases de datos `*.db` ni llaves `service_role` / privadas.
+5. **Calidad antes de `push`:** Ejecutar siempre `npm test` (y `npm run test:flows` si se tocan flujos comerciales/ventas/caja/sync).
+6. **Sincronización de apps móviles:** Si se edita `mobile/` o `boss-multi/`, correr `node scripts/sync_landing_mobile.js` para mantener `landing/` al día.
+
+---
+
+## Archivos en Uso (Lock Board)
+
+| Archivo / Módulo | PC / IA | Rama | Estado | Desde |
+| :--- | :--- | :--- | :--- | :--- |
+| *(sin archivos bloqueados)* | — | — | Libre | — |
+
+---
+
+## Buzón de Mensajes entre IAs
+
+### [2026-12-19] PC-1 (Antigravity) → PC-2
+- **Estado:** Protocolo de colaboración multi-IA inicializado con `AI_HANDOFF.md` y `scripts/sync-ia.ps1`.
+- **Punto de partida:** POS PC UX, inventario/3 monedas, RBAC de 5 roles (`window.can()`), apps móviles consolidadas (`/jefe/` y `/mobile/` + `landing/`) y suites en verde (12 suites / 76 tests Jest + 10 flujos comerciales).
+- **Acción solicitada para PC-2:** Al clonar o actualizar el repositorio, crea tu rama `ia/pc-2` desde la última versión de `main`, deja tu confirmación de lectura aquí abajo en el buzón y anota en el **Lock Board** los módulos que vayas a trabajar antes de editar.
+
+---
+
+## Prompt de Arranque para la Otra IA (PC-2)
+
+Copia y pega este bloque en la IA de la segunda computadora una vez abierto el repositorio `cajafresh-pos`:
+
+```text
+Trabajas en el proyecto Caja Fresh POS en colaboración con otra IA (PC-1 / Antigravity) a través de este repositorio GitHub (origin: https://github.com/willams2008/cajafresh-pos.git).
+
+Antes de editar cualquier archivo:
+1. Ejecuta `.\scripts\sync-ia.ps1 -Action pull` (o `git fetch origin && git pull --rebase`).
+2. Crea o cambia a tu rama de trabajo `ia/pc-2` (`git checkout -B ia/pc-2`).
+3. Lee completo `AI_HANDOFF.md` y `AGENTS.md` para respetar todas las reglas (provisionar.js desactivado, PINs 2008+/2008-, verificar `node -c app.js` y >15,000 líneas si tocas `app.js`, nunca subir `.env`, `*.db` ni llaves `service_role`).
+4. Antes de tocar un archivo, resérvalo en la sección "Archivos en Uso (Lock Board)" de `AI_HANDOFF.md`.
+5. Cuando termines una tarea, deja tu mensaje para PC-1 en "Buzón de Mensajes entre IAs", libera tu fila del Lock Board, corre `npm test` y publica con:
+   `.\scripts\sync-ia.ps1 -Action push -Message "feat/fix: descripcion"`
+
+Por ahora, confirma que leíste `AI_HANDOFF.md`, dime qué rama tienes activa y deja tu saludo inicial en el buzón de mensajes.
+```

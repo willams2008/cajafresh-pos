@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Panel Jefe - Caja Fresh</title>
+    <link rel="stylesheet" href="/vendor/fontawesome.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="index.css">
@@ -20,7 +21,7 @@
         <div class="app-header" style="background:none; color:var(--text); padding-bottom: 20px;">
             <div>
                 <div class="brand">Caja <span>Fresh</span></div>
-                <div class="app-slogan" id="hdr-slogan" style="font-size:11px; color:#64748b; font-weight:600; margin-top:2px;">Conectado a El Arca</div>
+                <div class="app-slogan" id="hdr-slogan" style="font-size:11px; color:#64748b; font-weight:600; margin-top:2px;">Panel Ejecutivo</div>
             </div>
             <div class="subtitle">Executive Dashboard</div>
         </div>
@@ -43,14 +44,14 @@
         <div id="pin-container" style="display:none; flex-direction:column; align-items:center;">
             <div style="font-size: 15px; font-weight: 800; margin-bottom: 10px;" id="login-greeting">Ingresa tu PIN</div>
             <div class="pin-dots">
-                <div class="pin-dot"></div><div class="pin-dot"></div>
-                <div class="pin-dot"></div><div class="pin-dot"></div>
+                <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+                <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
             </div>
             <div class="keypad" id="keypad">
                 <div class="key" data-val="1">1</div><div class="key" data-val="2">2</div><div class="key" data-val="3">3</div>
                 <div class="key" data-val="4">4</div><div class="key" data-val="5">5</div><div class="key" data-val="6">6</div>
                 <div class="key" data-val="7">7</div><div class="key" data-val="8">8</div><div class="key" data-val="9">9</div>
-                <div style="visibility:hidden"></div><div class="key" data-val="0">0</div>
+                <div class="key ok" data-val="ok" style="color:var(--primary); font-weight:800;"><i class="fas fa-arrow-right"></i></div><div class="key" data-val="0">0</div>
                 <div class="key del" data-val="del"><i class="fas fa-backspace"></i></div>
             </div>
         </div>
@@ -80,8 +81,11 @@
     <div id="app" style="display:none; padding:0; margin:0; max-width:100%">
         <header class="app-header">
             <div>
-                <div class="brand" id="header-title">Panel de Control</div>
-                <div class="app-slogan" id="main-hdr-slogan" style="font-size:11px; color:#64748b; font-weight:600; margin-top:2px;">Conectado a El Arca</div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div class="brand" id="header-title">Panel de Control</div>
+                    <span id="hdr-role-badge" style="display:none; font-size:9px; font-weight:800; letter-spacing:0.08em; padding:3px 7px; border-radius:3px; text-transform:uppercase;">DUEÑO</span>
+                </div>
+                <div class="app-slogan" id="main-hdr-slogan" style="font-size:11px; color:#64748b; font-weight:600; margin-top:2px;">Panel Ejecutivo</div>
             </div>
             <button class="header-btn" onclick="toggleConfig()"><i class="fas fa-cog"></i></button>
         </header>
@@ -188,7 +192,7 @@
 
             <!-- PERFORMANCE / RENDIMIENTO TAB -->
             <div id="view-performance" class="tab-view hidden">
-                <div class="pulso-banner" style="padding: 16px; margin-bottom: 14px; background: linear-gradient(135deg, #059669 0%, #10b981 100%);">
+                <div class="pulso-banner" style="padding: 16px; margin-bottom: 14px; background: #1D4ED8;">
                     <div class="title" style="font-size: 18px;">Rendimiento y Métricas POS</div>
                     <div class="subtitle">Análisis global o por sucursal en tiempo real.</div>
                 </div>
@@ -214,7 +218,7 @@
 
             <!-- VENDER POS TAB (Ventas desde App del Jefe) -->
             <div id="view-sell" class="tab-view hidden">
-                <div class="pulso-banner" style="padding: 16px; margin-bottom: 12px; background: linear-gradient(135deg, #10b981 0%, #059669 100%);">
+                <div class="pulso-banner" style="padding: 16px; margin-bottom: 12px; background: #1D4ED8;">
                     <div class="title" style="font-size: 18px;">Venta Directa Jefe</div>
                     <div class="subtitle">Registra una venta rápida desde tu teléfono.</div>
                 </div>
@@ -258,18 +262,40 @@
 
             <!-- AUDITORÍA CAJAS EN VIVO TAB -->
             <div id="view-pos" class="tab-view hidden">
-                <div class="pulso-banner" style="padding: 16px; margin-bottom: 16px; background: linear-gradient(135deg, #3b82f6 0%, #1e3a8a 100%);">
+                <div class="pulso-banner" style="padding: 16px; margin-bottom: 16px; background: #1D4ED8;">
                     <div class="title" style="font-size: 18px;">Auditoría de Cajas en Vivo</div>
-                    <div class="subtitle">Supervisa cajeros activos y estado de pantallas en tiempo real.</div>
+                    <div class="subtitle">Supervisa cajeros activos, cierres ciegos y estado de pantallas en tiempo real.</div>
                 </div>
                 <div id="live-states-grid">
                     <div class="spinner" style="margin: 40px auto;"></div>
+                </div>
+
+                <!-- Cierres Ciegos en Vivo -->
+                <div class="card" style="margin-top: 16px;">
+                    <div class="card-title" style="display:flex; align-items:center; gap:8px;">
+                        <i class="fas fa-user-shield" style="color:var(--primary);"></i>
+                        Cierres Ciegos de Caja en Vivo
+                    </div>
+                    <div id="boss-multi-blind-cashups" style="margin-top: 10px;">
+                        <div style="font-size:12px; color:var(--text-muted); text-align:center; padding:12px;">Esperando cierres de caja en tiempo real...</div>
+                    </div>
+                </div>
+
+                <!-- Inteligencia de Compras: Seguir pidiendo o no -->
+                <div class="card" style="margin-top: 16px;">
+                    <div class="card-title" style="display:flex; align-items:center; gap:8px;">
+                        <i class="fas fa-brain" style="color:var(--primary);"></i>
+                        ¿Seguir pidiendo o no? (Análisis 30 Días)
+                    </div>
+                    <div id="boss-multi-intel-list" style="margin-top: 10px;">
+                        <div style="font-size:12px; color:var(--text-muted); text-align:center; padding:12px;">Calculando rotación y márgenes con IA...</div>
+                    </div>
                 </div>
             </div>
 
             <!-- EMPLEADOS / RENDIMIENTO TAB -->
             <div id="view-employees" class="tab-view hidden">
-                <div class="pulso-banner" style="padding: 16px; margin-bottom: 16px; background: linear-gradient(135deg, #6366f1 0%, #4338ca 100%);">
+                <div class="pulso-banner" style="padding: 16px; margin-bottom: 16px; background: #141413;">
                     <div class="title" style="font-size: 18px;">Métricas de Personal</div>
                     <div class="subtitle">Rendimiento y volumen de ventas por cajero.</div>
                 </div>
@@ -280,7 +306,7 @@
 
             <!-- TRANSFERENCIAS DE MERCANCÍA TAB -->
             <div id="view-transfers" class="tab-view hidden">
-                <div class="pulso-banner" style="padding: 16px; margin-bottom: 12px; background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);">
+                <div class="pulso-banner" style="padding: 16px; margin-bottom: 12px; background: #141413;">
                     <div class="title" style="font-size: 18px;">Transferencias entre Tiendas</div>
                     <div class="subtitle">Envía y solicita mercancía entre almacén y kioskos.</div>
                 </div>
@@ -372,35 +398,63 @@
             </div>
         </div>
 
-        <!-- Bottom Navigation -->
-        <nav class="bottom-nav" style="display:grid; grid-template-columns:repeat(7, 1fr);">
-            <div class="nav-item active" onclick="switchMainTab('panel', this)">
+        <!-- Editorial "Más" Bottom Sheet Drawer -->
+        <div id="boss-more-backdrop" class="more-drawer-backdrop hidden" onclick="closeBossMoreMenu()"></div>
+        <div id="boss-more-drawer" class="more-drawer hidden">
+            <div class="more-drawer-handle"></div>
+            <div class="more-drawer-header">
+                <span>Gestión y Operaciones</span>
+                <button type="button" onclick="closeBossMoreMenu()" class="more-drawer-close"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="more-drawer-list">
+                <button type="button" class="more-drawer-item" data-tab="performance" onclick="switchMainTab('performance')">
+                    <div class="more-drawer-icon"><i class="fas fa-chart-line"></i></div>
+                    <div class="more-drawer-text">
+                        <strong>Rendimiento y Métricas</strong>
+                        <span>Ventas por sede, fecha y utilidad</span>
+                    </div>
+                    <i class="fas fa-chevron-right more-drawer-arrow"></i>
+                </button>
+                <button type="button" class="more-drawer-item" data-tab="employees" onclick="switchMainTab('employees')">
+                    <div class="more-drawer-icon"><i class="fas fa-users"></i></div>
+                    <div class="more-drawer-text">
+                        <strong>Personal y Cajeros</strong>
+                        <span>Productividad y tickets por operador</span>
+                    </div>
+                    <i class="fas fa-chevron-right more-drawer-arrow"></i>
+                </button>
+                <button type="button" class="more-drawer-item" data-tab="transfers" onclick="switchMainTab('transfers')">
+                    <div class="more-drawer-icon"><i class="fas fa-exchange-alt"></i></div>
+                    <div class="more-drawer-text">
+                        <strong>Transferencias entre Sedes</strong>
+                        <span>Envíos de almacén a kioskos</span>
+                    </div>
+                    <i class="fas fa-chevron-right more-drawer-arrow"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Bottom Navigation (Ergonomic 5-Column Bar: >72px touch targets) -->
+        <nav class="bottom-nav" style="display:grid; grid-template-columns:repeat(5, 1fr);">
+            <div class="nav-item active" data-tab="panel" onclick="switchMainTab('panel', this)">
                 <i class="fas fa-chart-pie"></i>
                 <span>Panel</span>
             </div>
-            <div class="nav-item" onclick="switchMainTab('performance', this)">
-                <i class="fas fa-chart-line"></i>
-                <span>Métricas</span>
-            </div>
-            <div class="nav-item" onclick="switchMainTab('sell', this)">
+            <div class="nav-item" data-tab="sell" onclick="switchMainTab('sell', this)">
                 <i class="fas fa-cash-register"></i>
                 <span>Vender</span>
             </div>
-            <div class="nav-item" onclick="switchMainTab('pos', this)">
+            <div class="nav-item" data-tab="pos" onclick="switchMainTab('pos', this)">
                 <i class="fas fa-user-shield"></i>
                 <span>Cajas</span>
             </div>
-            <div class="nav-item" onclick="switchMainTab('employees', this)">
-                <i class="fas fa-users"></i>
-                <span>Personal</span>
-            </div>
-            <div class="nav-item" onclick="switchMainTab('transfers', this)">
-                <i class="fas fa-exchange-alt"></i>
-                <span>Envíos</span>
-            </div>
-            <div class="nav-item" onclick="switchMainTab('inventory', this)">
+            <div class="nav-item" data-tab="inventory" onclick="switchMainTab('inventory', this)">
                 <i class="fas fa-boxes"></i>
                 <span>Stock</span>
+            </div>
+            <div class="nav-item" id="nav-item-more" onclick="toggleBossMoreMenu()">
+                <i class="fas fa-grip"></i>
+                <span>Más</span>
             </div>
         </nav>
     </div>
@@ -603,6 +657,12 @@
         </div>
     </div>
 
-    <script src="app.js?v=10"></script>
+    <script src="/shared/supabase.js"></script>
+    <script>if(!window.supabase){document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"><\/script>')}</script>
+    <script src="/shared/CajaFreshCoreService.js"></script>
+    <script src="modules/formatters.js"></script>
+    <script src="modules/api-client.js"></script>
+    <script src="modules/auth-rbac.js"></script>
+    <script src="app.js?v=12"></script>
 </body>
 </html>

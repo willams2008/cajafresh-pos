@@ -28,13 +28,18 @@ window.POSCalculator = (function() {
 
         if (!container) {
             // Insertar en el modal de checkout
-            var checkoutBody = document.querySelector('#checkout-modal .overflow-y-auto');
+            // Panel derecho explícito (el izquierdo también es scrollable tras el rediseño)
+            var checkoutBody = document.getElementById('checkout-right-body') ||
+                               document.querySelector('#checkout-right-panel') ||
+                               document.querySelector('#checkout-modal .overflow-y-auto');
             if (checkoutBody) {
                 container = document.createElement('div');
                 container.id = containerId;
                 container.className = 'calculadora-container checkout-calc';
                 // Insertar antes de las observaciones
-                var obsSection = checkoutBody.querySelector('.border-t');
+                var obsInput = document.getElementById('checkout-observations');
+                var obsSection = obsInput && obsInput.parentElement && obsInput.parentElement.parentElement === checkoutBody
+                    ? obsInput.parentElement : null;
                 if (obsSection) {
                     checkoutBody.insertBefore(container, obsSection);
                 } else {

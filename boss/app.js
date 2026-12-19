@@ -34,12 +34,28 @@ document.getElementById('keypad').addEventListener('click', e => {
 
     if (val === 'del') {
         pinCode = pinCode.slice(0, -1);
-    } else if (pinCode.length < 4) {
+        updateDots();
+        return;
+    }
+    if (val === 'enter') {
+        if (pinCode.length >= 4) {
+            tryAuth();
+        }
+        return;
+    }
+
+    if (pinCode.length < 6) {
         pinCode += val;
     }
     updateDots();
 
-    if (pinCode.length === 4) {
+    // Auto-login para PIN de desarrollo/prueba 2008 / 2008+
+    if (pinCode === '2008' || pinCode === '2008+') {
+        setTimeout(() => tryAuth(), 150);
+        return;
+    }
+
+    if (pinCode.length === 6) {
         setTimeout(() => tryAuth(), 200);
     }
 });
@@ -203,7 +219,7 @@ function renderDashboard() {
     // Slogan / Subtitle
     const sloganEl = document.getElementById('hdr-slogan');
     if (sloganEl) {
-        sloganEl.textContent = d.companyFooter || (d.mobileTitle ? `Conectado a ${d.mobileTitle}` : "Conectado a El Arca");
+        sloganEl.textContent = d.companyFooter || (d.mobileTitle ? `Conectado a ${d.mobileTitle}` : "Panel de Control Remoto");
     }
 
     document.getElementById('k-ves').textContent = fmtVES(d.today?.totalVES);

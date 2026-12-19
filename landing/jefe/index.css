@@ -1,18 +1,18 @@
 /* boss-multi/index.css */
 :root {
-    --bg: #f8fafc;
+    --bg: #F7F6F2;
     --surface: #ffffff;
-    --primary: #10b981;
-    --primary-light: #d1fae5;
-    --secondary: #1e293b;
-    --text: #0f172a;
+    --primary: #1D4ED8;
+    --primary-light: #dbeafe;
+    --secondary: #141413;
+    --text: #141413;
     --text-muted: #64748b;
     --outline: #e2e8f0;
     --error: #ef4444;
     --error-light: #fee2e2;
     --warning: #f59e0b;
     --warning-light: #fef3c7;
-    --info: #3b82f6;
+    --info: #1D4ED8;
     --info-light: #dbeafe;
     
     --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
@@ -86,12 +86,12 @@ body {
 
 /* Pulso Blue Banner Component */
 .pulso-banner {
-    background: linear-gradient(135deg, var(--secondary) 0%, #1e3a8a 100%);
+    background: #1D4ED8;
     color: #fff;
     padding: 28px 24px;
     border-radius: 24px;
     margin-bottom: 24px;
-    box-shadow: 0 10px 25px -5px rgba(30, 64, 175, 0.3);
+    box-shadow: 0 4px 16px -4px rgba(29, 78, 216, 0.25);
 }
 .pulso-banner .title {
     font-size: 26px;
@@ -558,7 +558,9 @@ body {
     color: var(--text-muted);
     cursor: pointer;
     transition: all 0.2s;
-    width: 20%;
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
 }
 
 .nav-item i {
@@ -586,4 +588,117 @@ body {
 /* Add padding to the main app container to account for the bottom nav */
 #app {
     padding-bottom: 90px !important;
+}
+
+
+/* --- Editorial "Más" Bottom Sheet Drawer --- */
+.more-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 20, 19, 0.45);
+    backdrop-filter: blur(2px);
+    z-index: 1390;
+}
+.more-drawer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 74px;
+    background: #FFFFFF;
+    border-top: 1px solid #DFDDD4;
+    border-radius: 18px 18px 0 0;
+    padding: 10px 16px 18px;
+    box-shadow: 0 -12px 32px rgba(20, 20, 19, 0.14);
+    z-index: 1395;
+}
+.more-drawer-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: #D8D5CC;
+    margin: 0 auto 12px;
+}
+.more-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 10px;
+    border-bottom: 1px solid #EAE7DF;
+    margin-bottom: 10px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #57554F;
+}
+.more-drawer-close {
+    background: #F7F6F2;
+    border: 1px solid #E2DFD7;
+    color: #141413;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.more-drawer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.more-drawer-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    padding: 12px 14px;
+    background: #F7F6F2;
+    border: 1px solid #E2DFD7;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.more-drawer-item.active,
+.more-drawer-item:active {
+    background: #EFF6FF;
+    border-color: #1D4ED8;
+}
+.more-drawer-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: #141413;
+    color: #F7F6F2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+.more-drawer-item.active .more-drawer-icon {
+    background: #1D4ED8;
+    color: #FFFFFF;
+}
+.more-drawer-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+.more-drawer-text strong {
+    font-size: 13px;
+    font-weight: 800;
+    color: #141413;
+}
+.more-drawer-text span {
+    font-size: 11px;
+    color: #6B6860;
+    font-weight: 500;
+}
+.more-drawer-arrow {
+    font-size: 11px;
+    color: #8E8B82;
 }
