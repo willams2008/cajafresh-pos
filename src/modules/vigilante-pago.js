@@ -40,6 +40,12 @@
 
     const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
+    function normalizarUltimos4(v) {
+        const digits = String(v == null ? '' : v).replace(/\D/g, '');
+        if (!digits) return null;
+        return digits.slice(-4).padStart(4, '0');
+    }
+
     function report(error, ctx) {
         try {
             if (window.Telemetry && typeof window.Telemetry.captureException === 'function') {
@@ -126,7 +132,7 @@
     async function reclamar(ordenId, ultimos4) {
         return rest('rpc/reclamar_pago_por_referencia', {
             method: 'POST',
-            body: JSON.stringify({ p_orden_id: ordenId, p_ultimos_4: String(ultimos4) })
+            body: JSON.stringify({ p_orden_id: ordenId, p_ultimos_4: normalizarUltimos4(ultimos4) })
         });
     }
 
@@ -623,6 +629,7 @@
 
     window.Vigilante = {
         config: CFG,
+        normalizarUltimos4: normalizarUltimos4,
         resolveTiendaId: resolveTiendaId,
         crearOrden: crearOrden,
         cancelar: cancelar,

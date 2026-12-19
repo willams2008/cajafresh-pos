@@ -12,6 +12,10 @@
  *  2. Fallback profundo a `message.getRawContent()` en `extraerTiendaSlug(message)`:
  *     Reconstruye cabeceras plegadas (RFC 5322 header folding) y extrae el `+slug`
  *     incluso cuando Gmail/Workspace reescribe `To` y `Delivered-To` en reenvíos automáticos.
+ *  3. Parser multi-banco venezolano (`extraerDatosPagoMovil`):
+ *     Soporta Banco de Venezuela (BDV), Banesco, Mercantil, BBVA Provincial y BNC;
+ *     parsea montos en formato venezolano (`1.234,56`) y anglosajón (`1,234.56`),
+ *     y preserva ceros a la izquierda en los últimos 4 dígitos de referencia (`'0042'`).
  * ============================================================================
  */
 
@@ -94,7 +98,7 @@ function procesarBandejaEntrada() {
           p_banco: pagoData.banco,
           p_monto_bs: pagoData.monto,
           p_referencia_completa: pagoData.referenciaCompleta || null,
-          p_ultimos_4: String(pagoData.ultimos4).trim(),
+          p_ultimos_4: normalizarUltimos4Vigilante_(pagoData.ultimos4),
           p_telefono_origen: pagoData.telefono || null,
           p_fecha_correo: date.toISOString(),
           p_raw_payload: {
@@ -232,5 +236,170 @@ function safeGetHeader_(message, headerName) {
   } catch (e) {
     return "";
   }
+}
+
+/**
+ * Normaliza los últimos 4 dígitos de una referencia preservando ceros a la izquierda.
+ * Ej: "0000120042" -> "0042", 42 -> "0042", "1234567" -> "4567".
+ *
+ * @param {string|number|null|undefined} ref
+ * @returns {string|null}
+ */
+function normalizarUltimos4Vigilante_(ref) {
+  var digits = String(ref == null ? "" : ref).replace(/\D/g, "");
+  if (!digits) return null;
+  return digits.slice(-4).padStart(4, "0");
+}
+
+/**
+ * Parsea montos en formato venezolano (1.234,56 / 45,00 / 1.500) o anglosajón (1,234.56 / 45.00).
+ *
+ * @param {string|number|null|undefined} str
+ * @returns {number|null}
+ */
+function parsearMontoBs_(str) {
+  if (str == null) return null;
+  var limpio = String(str).replace(/[^0-9.,]/g, "").trim();
+  if (!limpio) return null;
+
+  var tienePunto = limpio.indexOf(".") !== -1;
+  var tieneComa = limpio.indexOf(",") !== -1;
+  var normalizado = limpio;
+
+  if (tienePunto && tieneComa) {
+    var ultimoPunto = limpio.lastIndexOf(".");
+    var ultimaComa = limpio.lastIndexOf(",");
+    if (ultimaComa > ultimoPunto) {
+      normalizado = limpio.replace(/\./g, "").replace(",", ".");
+    } else {
+      normalizado = limpio.replace(/,/g, "");
+    }
+  } else if (tieneComa) {
+    var partesComa = limpio.split(",");
+    if (partesComa.length > 2) {
+      normalizado = limpio.replace(/,/g, "");
+    } else if (partesComa[1].length <= 2) {
+      normalizado = partesComa[0] + "." + partesComa[1];
+    } else if (partesComa[1].length === 3) {
+      normalizado = partesComa[0] + partesComa[1];
+    } else {
+      normalizado = limpio.replace(/,/g, "");
+    }
+  } else if (tienePunto) {
+    var partesPunto = limpio.split(".");
+    if (partesPunto.length > 2) {
+      normalizado = limpio.replace(/\./g, "");
+    } else if (partesPunto[1].length <= 2) {
+      normalizado = limpio;
+    } else if (partesPunto[1].length === 3) {
+      normalizado = partesPunto[0] + partesPunto[1];
+    } else {
+      normalizado = limpio.replace(/\./g, "");
+    }
+  }
+
+  var n = Number(normalizado);
+  if (!isFinite(n) || n <= 0) return null;
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Extrae el monto en Bs desde un texto bancario priorizando prefijo de moneda.
+ *
+ * @param {string} texto
+ * @returns {number|null}
+ */
+function extraerMontoTexto_(texto) {
+  if (!texto) return null;
+  var matchMoneda = texto.match(/(?:Bs\.?\s*S?\.?|VES)\s*:?\s*([0-9][0-9.,]*[0-9]|[0-9])/i);
+  if (matchMoneda && matchMoneda[1]) {
+    return parsearMontoBs_(matchMoneda[1]);
+  }
+  var matchMonto = texto.match(/monto[^0-9]{0,25}([0-9][0-9.,]*[0-9]|[0-9])/i);
+  if (matchMonto && matchMonto[1]) {
+    return parsearMontoBs_(matchMonto[1]);
+  }
+  return null;
+}
+
+/**
+ * Extrae la referencia bancaria completa como string (conserva ceros iniciales).
+ *
+ * @param {string} texto
+ * @returns {string|null}
+ */
+function extraerReferenciaVigilante_(texto) {
+  if (!texto) return null;
+  var match = texto.match(
+    /(?:n[uú]mero\s+de\s+(?:referencia|operaci[oó]n)|nro\.?\s*(?:de\s+)?(?:referencia|operaci[oó]n)|referencia|ref\.?|operaci[oó]n)\s*(?:nro\.?|n[uú]m\.?|n[°ºo]\.?)?\s*:?\s*#?\s*([0-9]{4,20})/i
+  );
+  return match && match[1] ? String(match[1]) : null;
+}
+
+/**
+ * Extrae un número telefónico móvil venezolano en formato local 04XXXXXXXX.
+ *
+ * @param {string} texto
+ * @returns {string|null}
+ */
+function extraerTelefonoVigilante_(texto) {
+  if (!texto) return null;
+  var match = texto.match(/(?:\+?58|0)?[\s-]?(4(?:12|14|16|22|24|26))[\s-]?(\d{3})[\s-]?(\d{4})/);
+  if (!match) return null;
+  return "0" + match[1] + match[2] + match[3];
+}
+
+/**
+ * Detecta el banco emisor buscando primero en el remitente y luego en el cuerpo/asunto.
+ *
+ * @param {string} texto
+ * @param {string} remitente
+ * @returns {string|null} 'BDV' | 'BANESCO' | 'MERCANTIL' | 'PROVINCIAL' | 'BNC' | null
+ */
+function detectarBancoVigilante_(texto, remitente) {
+  var reglas = [
+    { codigo: "BDV", regex: /banco\s+de\s+venezuela|bancodevenezuela|bdvenlinea|\bbdv\b/i },
+    { codigo: "BANESCO", regex: /banesco/i },
+    { codigo: "MERCANTIL", regex: /mercantil/i },
+    { codigo: "PROVINCIAL", regex: /provincial|bbva/i },
+    { codigo: "BNC", regex: /\bbnc\b|nacional\s+de\s+cr[eé]dito|bncenlinea/i }
+  ];
+
+  var fuentes = [String(remitente || ""), String(texto || "")];
+  for (var f = 0; f < fuentes.length; f++) {
+    for (var i = 0; i < reglas.length; i++) {
+      if (reglas[i].regex.test(fuentes[f])) {
+        return reglas[i].codigo;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Parser multi-banco de correos de Pago Móvil en Venezuela.
+ *
+ * @param {string} body
+ * @param {string} subject
+ * @param {string} sender
+ * @returns {{banco: string, monto: number, referenciaCompleta: string, ultimos4: string, telefono: string|null}|null}
+ */
+function extraerDatosPagoMovil(body, subject, sender) {
+  var texto = String(subject || "") + "\n" + String(body || "");
+  var banco = detectarBancoVigilante_(texto, sender || "");
+  if (!banco) return null;
+
+  var monto = extraerMontoTexto_(texto);
+  var ref = extraerReferenciaVigilante_(texto);
+  var ultimos4 = normalizarUltimos4Vigilante_(ref);
+  if (!monto || !ultimos4) return null;
+
+  return {
+    banco: banco,
+    monto: monto,
+    referenciaCompleta: ref,
+    ultimos4: ultimos4,
+    telefono: extraerTelefonoVigilante_(texto)
+  };
 }
 
