@@ -10,6 +10,21 @@ window.Notifications = window.Notifications || {};
     var badgeEl = null;
     var panelEl = null;
 
+    function _escapeHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function _isActiveSale(s) {
+        if (!s || s.voided === true || s.cancelled === true) return false;
+        var st = String(s.status || '').toLowerCase();
+        return st !== 'voided' && st !== 'void' && st !== 'cancelled' && st !== 'canceled' && st !== 'anulada';
+    }
+
     /**
      * Inicializa: crea badge en sidebar + panel de notificaciones.
      */
@@ -116,7 +131,7 @@ window.Notifications = window.Notifications || {};
                 id: 'stock_' + p.id,
                 type: 'warning',
                 icon: '<i class="fas fa-box"></i>',
-                title: 'Stock bajo: ' + p.name,
+                title: 'Stock bajo: ' + _escapeHtml(p.name),
                 text: p.stock + ' unidades (mín ' + p.minStock + ')',
                 time: new Date().toISOString(),
                 action: function() { document.getElementById('nav-inventory').click(); }
@@ -130,15 +145,15 @@ window.Notifications = window.Notifications || {};
                 id: 'out_' + p.id,
                 type: 'critical',
                 icon: '<i class="fas fa-circle-exclamation"></i>',
-                title: 'Agotado: ' + p.name,
+                title: 'Agotado: ' + _escapeHtml(p.name),
                 text: 'Sin stock. Requiere reposición.',
                 time: new Date().toISOString(),
                 action: function() { document.getElementById('nav-inventory').click(); }
             });
         });
 
-        // Créditos pendientes
-        var pendingCredits = sales.filter(function(s) { return s.status === 'pending'; });
+        // Créditos pendientes (excluyendo anuladas)
+        var pendingCredits = sales.filter(function(s) { return _isActiveSale(s) && s.status === 'pending'; });
         if (pendingCredits.length > 0) {
             var totalPending = pendingCredits.reduce(function(s, sale) { return s + (Number(sale.totalUSD) || 0); }, 0);
             items.push({
@@ -152,8 +167,8 @@ window.Notifications = window.Notifications || {};
             });
         }
 
-        // Margen neto negativo
-        var todaySales = sales.filter(function(s) { return s.date && s.date.slice(0, 10) === today; });
+        // Margen neto negativo (excluyendo anuladas)
+        var todaySales = sales.filter(function(s) { return _isActiveSale(s) && s.date && s.date.slice(0, 10) === today; });
         var grossProfit = todaySales.reduce(function(s, sale) { return s + (Number(s.totalUSD) || 0) - (Number(s.totalCostUSD) || 0); }, 0);
         var expToday = expenses.reduce(function(s, e) { return s + (Number(e.amountUSD) || 0); }, 0);
         if (grossProfit - expToday < 0 && grossProfit > 0) {

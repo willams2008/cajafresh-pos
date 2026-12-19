@@ -258,19 +258,20 @@ class CloudSync {
                 console.warn('[CLOUD-SYNC] ⚠️ Fallback pullCatalog sin filtro tenant_id:', tenantQueryErr.message);
                 remoteProducts = await this._supabaseGet('store_products', `?store_id=eq.${this.storeId}`);
             }
-            // Si es kiosko y no tiene productos propios, intentar traer de almacenes del mismo tenant
-            if ((!remoteProducts || remoteProducts.length === 0) && this.storeType === 'kiosko') {
-                console.log('[CLOUD-SYNC] 🔄 Kiosko sin productos propios — buscando de almacenes...');
+            // Si es kiosko y no tiene productos propios, intentar traer SOLO de almacenes del MISMO tenant
+            if ((!remoteProducts || remoteProducts.length === 0) && this.storeType === 'kiosko' && this.tenantId) {
+                console.log('[CLOUD-SYNC] 🔄 Kiosko sin productos propios — buscando de almacenes del mismo tenant...');
                 let stores = [];
                 try {
                     stores = await this._supabaseGet('stores', `?store_type=eq.warehouse&tenant_id=eq.${this.tenantId}&select=id`);
-                } catch (_) {
-                    stores = await this._supabaseGet('stores', `?store_type=eq.warehouse&select=id`).catch(() => []);
+                } catch (whErr) {
+                    console.warn('[CLOUD-SYNC] ⚠️ No se pudo consultar almacenes filtrados por tenant_id (aislamiento preservado):', whErr.message);
+                    stores = [];
                 }
                 if (stores && stores.length > 0) {
                     for (const s of stores) {
                         const whProducts = await this._supabaseGet('store_products', `?store_id=eq.${s.id}&tenant_id=eq.${this.tenantId}`)
-                            .catch(() => this._supabaseGet('store_products', `?store_id=eq.${s.id}`));
+                            .catch(() => []);
                         if (whProducts && whProducts.length > 0) {
                             remoteProducts = whProducts;
                             console.log(`[CLOUD-SYNC] ✅ ${whProducts.length} productos del almacén ${s.id}`);

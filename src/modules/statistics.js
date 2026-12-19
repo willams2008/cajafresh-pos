@@ -92,16 +92,23 @@
             }
             currDayProfit += (saleUSD - saleCost);
 
-            // Desglose por método en VES (desempaca pagos mixtos si vienen en s.payments)
-            if (Array.isArray(s.payments) && s.payments.length > 0) {
-                s.payments.forEach(part => {
+            // Desglose por método en VES (desempaca pagos mixtos en array o JSON string y soporta alias)
+            let parsedPayments = s.payments;
+            if (typeof parsedPayments === 'string') {
+                try { parsedPayments = JSON.parse(parsedPayments); } catch (_) { parsedPayments = null; }
+            }
+            if (Array.isArray(parsedPayments) && parsedPayments.length > 0) {
+                parsedPayments.forEach(part => {
+                    if (!part) return;
                     const norm = normalizePaymentMethod(part.method);
-                    let partVES = Number(part.amountVES) || 0;
+                    let partVES = Number(part.vesAmount ?? part.amountVES) || 0;
+                    const partEUR = Number(part.eurAmount ?? part.amountEUR) || 0;
+                    const partUSD = Number(part.usdAmount ?? part.amountUSD ?? part.amount) || 0;
                     if (partVES === 0) {
-                        if (Number(part.amountEUR) > 0) {
-                            partVES = Number(part.amountEUR) * euroRate;
-                        } else if (Number(part.amountUSD ?? part.amount) > 0) {
-                            partVES = Number(part.amountUSD ?? part.amount) * saleRate;
+                        if (partEUR > 0) {
+                            partVES = partEUR * euroRate;
+                        } else if (partUSD > 0) {
+                            partVES = partUSD * saleRate;
                         }
                     }
                     methodTotals[norm] = (methodTotals[norm] || 0) + partVES;

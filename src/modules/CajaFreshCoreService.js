@@ -541,9 +541,11 @@
     }
 
     async reclamarPagoMovilPorReferencia({ ordenId, ultimos4 }) {
+      const digits = String(ultimos4 ?? '').replace(/\D/g, '');
+      const normalizedLast4 = digits ? digits.slice(-4).padStart(4, '0') : '';
       const { data, error } = await this.supabase.rpc('reclamar_pago_por_referencia', {
         p_orden_id: ordenId,
-        p_ultimos_4: String(ultimos4 || '').replace(/\D/g, '')
+        p_ultimos_4: normalizedLast4
       });
 
       if (error) throw new Error('Error reclamando pago por referencia: ' + error.message);

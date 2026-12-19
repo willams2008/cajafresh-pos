@@ -147,4 +147,31 @@ describe('Statistics, Charts & Reports — Consistencia Multimoneda (USD / Bs / 
         POSCalculator.convertWithRate(46.5, 'bs-to-usd');
         expect(POSCalculator.getDisplayValue()).toBe('5');
     });
+
+    test('QA PC-2 fix: Statistics.computeMetrics soporta s.payments serializado como JSON string con alias usdAmount/vesAmount/eurAmount', () => {
+        const res = Statistics.computeMetrics({
+            products: [],
+            sales: [
+                {
+                    id: 's_sql',
+                    status: 'paid',
+                    totalUSD: 15,
+                    totalVES: 675,
+                    exchangeRate: 45,
+                    method: 'mixed',
+                    payments: JSON.stringify([
+                        { method: 'cash-usd', usdAmount: 5 },
+                        { method: 'pago-movil', vesAmount: 450 }
+                    ]),
+                    items: []
+                }
+            ],
+            dailyHistory: [],
+            expenses: [],
+            settings: { exchangeRate: 45, euroRate: 50 }
+        });
+
+        expect(res.methodTotals['cash-usd']).toBeCloseTo(225, 2);
+        expect(res.methodTotals['pago-movil']).toBeCloseTo(450, 2);
+    });
 });

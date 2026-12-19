@@ -46,7 +46,12 @@ function parseFlexibleAmount(rawStr) {
             normalized = s.replace(/,/g, '');
         }
     } else if (hasComma) {
-        normalized = s.replace(',', '.');
+        // Si tiene formato de miles (ej. 1,500 o 1,234,567) eliminar comas; si tiene 1-2 decimales (ej. 45,50) convertir a punto
+        if (/^\d{1,3}(,\d{3})+$/.test(s)) {
+            normalized = s.replace(/,/g, '');
+        } else {
+            normalized = s.replace(',', '.');
+        }
     }
 
     const num = parseFloat(normalized);
@@ -80,8 +85,8 @@ function parseSMSPayment(text, from) {
         }
     }
 
-    // 2. Extractor de referencia (preserva ceros iniciales ej. 0000120042)
-    const refRegex = /(?:REF\.?|REFERENCIA|CONFIRMACION|OPERACION(?:\s+NRO)?|NRO\.?|#)\s*:?\s*(\d{6,14})/i;
+    // 2. Extractor de referencia (preserva ceros iniciales ej. 0000120042 y soporta tildes/abreviaturas)
+    const refRegex = /(?:REF\.?|REFERENCIA|CONFIRMACI[OÓ]N|OPERACI[OÓ]N(?:\s+NRO\.?)?|NRO\.?|#)\s*:?\s*(\d{6,14})/i;
     const refMatch = cleanText.match(refRegex);
 
     if (refMatch) {

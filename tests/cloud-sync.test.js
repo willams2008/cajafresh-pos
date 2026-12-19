@@ -282,5 +282,29 @@ describe('CloudSync Module', () => {
         const sql = fs.readFileSync(path.resolve(__dirname, '..', 'supabase-multi-tenant.sql'), 'utf8');
         expect(sql).toMatch(/CREATE OR REPLACE VIEW view_store_metrics[\s\S]*?GROUP BY s\.tenant_id, s\.id, s\.name, s\.store_type, s\.status, s\.last_seen;/);
     });
+
+    test('QA PC-2 fix: pullCatalogFromCloud en kiosko nunca consulta almacenes sin filtro tenant_id si la consulta filtrada falla', async () => {
+        const sync = new CloudSync({
+            supabaseUrl: 'https://test.supabase.co',
+            supabaseKey: 'anon-key',
+            storeId: 'kiosko_1',
+            tenantId: 'tenant_propio',
+            storeType: 'kiosko',
+            queuePath: tmpDir
+        });
+        clearTimeout(sync.syncInterval);
+
+        const queries = [];
+        sync._supabaseGet = jest.fn(async (table, q) => {
+            queries.push(`${table}${q}`);
+            if (table === 'store_products') return [];
+            if (table === 'stores') throw new Error('Supabase GET 400');
+            return [];
+        });
+
+        await sync.pullCatalogFromCloud();
+        expect(queries.some(q => q === 'stores?store_type=eq.warehouse&select=id')).toBe(false);
+        sync.destroy();
+    });
 });
 

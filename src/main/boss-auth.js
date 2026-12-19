@@ -157,11 +157,7 @@ function createBossAuthController(options = {}) {
     }
 
     async function handleBossAuthRequest(req, res) {
-        const headers = (req && req.headers) || {};
-        const ip = headers['cf-connecting-ip'] ||
-            headers['x-forwarded-for'] ||
-            (req && req.socket && req.socket.remoteAddress) ||
-            'unknown';
+        const ip = resolveClientIp(req);
         const pin = req && req.body ? req.body.pin : undefined;
         const outcome = await authenticatePin(pin, ip);
         if (outcome.status !== 200) {
@@ -179,8 +175,27 @@ function createBossAuthController(options = {}) {
     };
 }
 
+function resolveClientIp(req) {
+    const headers = (req && req.headers) || {};
+    const remote = String((req && req.socket && req.socket.remoteAddress) || '').trim();
+    const isLoopbackProxy =
+        !remote ||
+        remote === '127.0.0.1' ||
+        remote === '::1' ||
+        remote === '::ffff:127.0.0.1';
+
+    if (isLoopbackProxy) {
+        if (headers['cf-connecting-ip']) return String(headers['cf-connecting-ip']).trim();
+        if (headers['x-forwarded-for']) {
+            return String(headers['x-forwarded-for']).split(',')[0].trim() || remote || 'unknown';
+        }
+    }
+    return remote || 'unknown';
+}
+
 module.exports = {
     createBossAuthController,
     extractToken,
-    areTestPinsAllowedBackend
+    areTestPinsAllowedBackend,
+    resolveClientIp
 };

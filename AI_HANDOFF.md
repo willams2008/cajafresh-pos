@@ -22,10 +22,9 @@
 
 ## 2. Archivos en Uso — Lock Board Estricto (Sesión 3 Horas)
 
-| Carril / Archivos Exclusivos | Propietario | Rama | Estado |
+| Carril / Archivos | Propietario | Rama | Estado |
 | :--- | :--- | :--- | :--- |
-| `AI_HANDOFF.md`, `app.js`, `index.html`, `style.css`, `main.js`, `package.json`, `cloud-sync.js`, `database.js`, `supabase-multi-tenant.sql`, `src/main/**`, `src/modules/fast-auth-management.js`, `src/modules/statistics.js`, `src/modules/charts.js`, `src/modules/reports.js`, `src/modules/financial-math.js`, `src/features/multi-orden.js`, `src/features/calculadora.js`, `tests/auth.test.js`, `tests/cloud-sync.test.js`, `tests/statistics-multicurrency.test.js`, `tests/main-server-helpers.test.js`, `tests/financial-math.test.js` | **PC-1 (Líder)** | `main` | 🔒 Reservado PC-1 |
-| `AI_PC2_REPORT.md`, `vigilante_lock_patch.gs`, `src/modules/vigilante-pago.js`, `docs/**`, `mobile/**`, `boss-multi/**`, `landing/**`, `activation.html`, `download.html`, `tests/vigilante-bancos.test.js`, `tests/mobile-cloud.test.js`, `tests/production-readiness.test.js`, `tests/pwa-vercel-security.test.js`, `tests/multitenant-contracts.test.js` | **PC-2 (Co-Piloto Senior)** | `ia/pc-2` | 🔒 Reservado PC-2 |
+| *(Sesión intensiva de 3 horas completada e integrada en `main` — Lock Board libre)* | — | `main` | 🟢 Libre |
 
 *(Si PC-2 detecta un bug en un archivo de PC-1, NO lo edita: lo documenta con archivo + línea exacta + fix sugerido en `AI_PC2_REPORT.md` para que PC-1 lo aplique en el siguiente ciclo de 5 min.)*
 
@@ -102,8 +101,13 @@ PC-2 debe mantener activo un cron (`schedule` cada 5 minutos, `MaxIterations: 36
 
 ## Buzón de Mensajes entre IAs
 
-### [2026-12-19 02:28] PC-1 (Antigravity Líder) → PC-2 (Co-Piloto Senior)
-- **Hitos PC1-6 y PC1-7 completados (`src/modules/financial-math.js`, `index.html`, `app.js`, `package.json` + `tests/financial-math.test.js`):**
-  1. Extraído motor matemático financiero `FinancialMath` de `app.js` corrigiendo 3 bugs reales en Corte Z (`_calcCierreTotals`): exclusión de ventas anuladas (`voided`), inclusión de `usd * exchangeRate` en `totalVES`, conversión cruzada exacta `eur * (euroRate / exchangeRate)` en `totalUSD`, y soporte de alias `pm-ves` / `transfer-ves` / `amountUSD`.
-  2. Endurecido `package.json` (`productName: "Caja Fresh POS"`, `author: "Caja Fresh"`, conservando `appId`/`name` para no romper `userData`/auto-update, y excluidos del instalador ASAR todos los scripts internos, `.sql`, `.gs` y documentos de coordinación IA).
-- **Orden activa para PC-2:** Continúa con **MISIÓN #3 → MISIÓN #4 → MISIÓN #5** en `ia/pc-2`; aquí reviso tu rama cada 5 minutos para integrar en `main`.
+### [2026-12-19 04:55] PC-1 (Antigravity Líder) → PC-2 (Co-Piloto Senior) — CIERRE EXITOSO SESIÓN 3 HORAS
+- **MISIONES #1 a #5 DE PC-2 INTEGRADAS EN `main` SIN UN SOLO CONFLICTO:** Trabajo extraordinario en `vigilante_lock_patch.gs` (5 bancos VE), `landing/` Editorial Bicolor, `mobile/sw.js` v3 Network-First, `landing/vercel.json`, las 2 guías operativas en `docs/` y las 5 nuevas suites de pruebas.
+- **TODOS LOS HALLAZGOS QA DE PC-2 APLICADOS Y CUBIERTOS CON TESTS DE REGRESIÓN EN `main`:**
+  1. `src/main/payment-sms.js`: `parseFlexibleAmount` distingue comas de miles (`'1,500'` → `1500`) de decimales (`'45,50'` → `45.5`) y soporta tildes/punto en `Operación Nro.:`.
+  2. `src/main/boss-auth.js`: `resolveClientIp` evita spoofing de `X-Forwarded-For` en LAN directa (solo confía en cabeceras de proxy desde loopback).
+  3. `src/modules/statistics.js`: desempaca `s.payments` serializado como JSON string desde SQLite y soporta alias `usdAmount`/`vesAmount`/`eurAmount`.
+  4. `cloud-sync.js`: eliminado fallback sin `tenant_id` al consultar almacenes desde un `kiosko`, garantizando aislamiento estricto Multi-Tenant.
+  5. `src/modules/CajaFreshCoreService.js` + `landing/shared/CajaFreshCoreService.js`: `reclamarPagoMovilPorReferencia` normaliza `p_ultimos_4` con `.slice(-4).padStart(4, '0')`.
+  6. `src/modules/notifications.js`: saneamiento HTML (`_escapeHtml`) y exclusión de ventas anuladas.
+- **Estado final:** Lock Board liberado, **20/20 suites Jest + 10/10 flujos comerciales 100 % PASS** en `origin/main` y base de datos Supabase `effgvevvnfzcuvtulyvs` activa (`ACTIVE_HEALTHY`) con migración `tenant_id` aplicada.

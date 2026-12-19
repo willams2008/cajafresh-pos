@@ -3,9 +3,10 @@
  */
 
 const crypto = require('crypto');
-const { createBossAuthController, extractToken, areTestPinsAllowedBackend } = require('../src/main/boss-auth');
+const { createBossAuthController, extractToken, areTestPinsAllowedBackend, resolveClientIp } = require('../src/main/boss-auth');
 const {
     parseSMSPayment,
+    parseFlexibleAmount,
     createDuplicatePaymentTracker,
     validateWebhookTunnelAuth,
     selectPreferredLocalIP
@@ -139,5 +140,28 @@ describe('src/main/payment-sms.js — SMS Pago Móvil, Deduplicación, Túnel y 
             Loopback: [{ family: 'IPv4', address: '127.0.0.1', internal: true }]
         });
         expect(ip).toBe('192.168.1.45');
+    });
+
+    test('QA PC-2 fixes: parseFlexibleAmount maneja comas de miles ("1,500" -> 1500), tildes en Operación Nro. y anti-spoofing X-Forwarded-For en LAN', () => {
+        expect(parseFlexibleAmount('1,500')).toBe(1500);
+        expect(parseFlexibleAmount('1,234,567')).toBe(1234567);
+        expect(parseFlexibleAmount('45,50')).toBeCloseTo(45.5, 2);
+
+        const smsTilde = parseSMSPayment('Mercantil: Pago Movil por Bs 1,500.00 Operación Nro.: 0011220009');
+        expect(smsTilde).not.toBeNull();
+        expect(smsTilde.amount).toBe(1500);
+        expect(smsTilde.last4).toBe('0009');
+
+        // En LAN directa NO confía en X-Forwarded-For falsificado
+        expect(resolveClientIp({
+            headers: { 'x-forwarded-for': '8.8.8.8' },
+            socket: { remoteAddress: '192.168.1.77' }
+        })).toBe('192.168.1.77');
+
+        // Detrás de túnel local (loopback) SÍ extrae IP real del túnel
+        expect(resolveClientIp({
+            headers: { 'cf-connecting-ip': '190.75.10.20' },
+            socket: { remoteAddress: '127.0.0.1' }
+        })).toBe('190.75.10.20');
     });
 });
