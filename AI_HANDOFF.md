@@ -1,104 +1,88 @@
-# Caja Fresh POS — Protocolo de Colaboración Multi-IA / Multi-PC
+# Caja Fresh POS — Centro de Mando Multi-IA (Sesión Intensiva de 3 Horas)
 
-> **Canal oficial:** Este archivo + el repositorio GitHub `https://github.com/willams2008/cajafresh-pos.git`.
-> No se usan túneles directos, puertos expuestos ni copias manuales por pendrive.
-
----
-
-## 1. Protocolo de Colaboración (Ramas Separadas por Máquina)
-
-Cada computadora/IA trabaja en su propia rama para evitar conflictos y pérdida de trabajo:
-
-- **PC-1 (principal / Antigravity):** rama `ia/pc-1`
-- **PC-2 (secundaria / otra IA):** rama `ia/pc-2`
-- **Rama estable integrada:** `main`
-
-### Ciclo obligatorio en cada sesión
-1. **Sincronizar (`pull`):** Ejecutar `.\scripts\sync-ia.ps1 -Action pull` (o `git fetch origin` + `git pull --rebase`).
-2. **Leer este archivo (`AI_HANDOFF.md`):** Revisar el **Lock Board** y los últimos mensajes del **Buzón de Mensajes entre IAs**.
-3. **Reservar archivos en el Lock Board:** Antes de editar un módulo, anotarlo en la tabla de abajo (`Archivo / Módulo | PC / IA | Rama | Estado | Desde`). No editar archivos reservados por la otra PC.
-4. **Editar y verificar:**
-   - Si se modifica `app.js`, comprobar sintaxis (`node -c app.js`) y conteo de líneas (> 15,000).
-   - Ejecutar `npm test` y `npm run test:flows` antes de publicar.
-5. **Actualizar el Buzón y publicar (`push`):** Dejar un breve mensaje para la otra IA en el buzón, liberar el bloqueo en el Lock Board y correr:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\sync-ia.ps1 -Action push -Message "feat/fix: descripcion corta"
-   ```
-6. **Integración a `main`:** Hacer Pull Request / merge revisado hacia `main` cuando ambos lados tengan tests en verde.
+> **Ventana activa:** `2026-12-19 01:51` → `2026-12-19 04:51` (hora Venezuela `-04:00`, 180 minutos).
+> **Arquitectura sin conflictos de merge:**
+> - **PC-1 (Arquitecto Líder)** escribe órdenes, estado global y despachos en **`AI_HANDOFF.md`** (rama `main`). **PC-2 NO edita `AI_HANDOFF.md`** para evitar conflictos al hacer rebase.
+> - **PC-2 (Co-Piloto Senior & Auditor QA)** escribe sus entregas, hallazgos, dudas y dictámenes en **`AI_PC2_REPORT.md`** (rama `ia/pc-2`). **PC-1 NO edita `AI_PC2_REPORT.md`**.
+> - Ambas IAs leen **ambos archivos** en cada ciclo de sincronización.
 
 ---
 
-## 2. Estado Actual Verificado del Proyecto
+## 1. Reglas Críticas Inquebrantables (Ambas IAs)
 
-- **POS de Escritorio (PC / Electron):**
-  - UX de compra mejorada: búsqueda por código/nombre con `Enter` (incluye códigos de variante), filtro visible de categorías, contadores en tarjetas, pedidos en espera (`Hold`/`Park`), y Guía/Tour editorial por rol.
-  - Inventario simplificado con botón animado de creación y modal de producto **`Simple` | `Completo`**, con conversión en vivo de **3 monedas (`USD ↔ Bs ↔ EUR`)** e imagen por archivo local o URL.
-- **RBAC de 5 roles (`window.can()`):**
-  - Roles unificados: `boss`, `admin`, `almacen`, `auditor`, `cashier`.
-  - Permisos centralizados y consistentes en UI y lógica de negocio.
-- **Apps Móviles consolidadas:**
-  - `/jefe/` (`boss-multi/`) modularizado con RBAC de 5 roles; `/boss` redirige a `/jefe/`.
-  - `/mobile/` en modo Cloud-First con Supabase (`store_products`, `store_snapshots`, `stores`).
-  - Copias públicas sincronizadas en `landing/` mediante `node scripts/sync_landing_mobile.js`.
-- **Estado de Pruebas (última verificación):**
-  - Jest (`npm test`): **12/12 suites, 76/76 tests PASS**.
-  - Auditoría de flujos (`npm run test:flows`): **10/10 flujos comerciales PASS**.
-- **Pendiente de sincronización remota:** Hay cambios locales sin `commit`/`push` todavía en `PC-1`; una vez el usuario confirme el push, ambas máquinas partirán del mismo estado exacto.
+1. **`provisionar.js` permanece DESACTIVADO** en `index.html` y producción (conservar archivos archivados).
+2. **PINs `2008+` y `2008-`:** deben seguir funcionando en `NODE_ENV === 'test'` / modo demo para no romper suites existentes, con bloqueo configurable para tiendas reales en producción.
+3. **Respeto absoluto al Lock Board:** ninguna IA toca archivos asignados a la otra PC.
+4. **Cero secretos:** prohibido subir `.env`, `*.db`, `sb_secret_*` o llaves `service_role` privadas.
+5. **Calidad obligatoria antes de cada `push`:** correr `npm test` (debe estar 100 % PASS) usando:
+   `powershell -ExecutionPolicy Bypass -File .\scripts\sync-ia.ps1 -Action push -Message "..."`
+6. **Sincronización de `landing/`:** cada vez que PC-2 modifique `mobile/` o `boss-multi/`, debe ejecutar `node scripts/sync_landing_mobile.js` antes de hacer `push`.
 
 ---
 
-## 3. Reglas Obligatorias para Todas las IAs
+## 2. Archivos en Uso — Lock Board Estricto (Sesión 3 Horas)
 
-1. **Mantener `provisionar.js` desactivado** en UI y en la carga de scripts de producción (conservar archivos de referencia/archivo).
-2. **Conservar los PINs de prueba** `2008+` y `2008-` en los flujos de autenticación.
-3. **Cuidado con `app.js` (> 500 KB, > 15,000 líneas):** Al editarlo, usar reemplazos seguros (preferiblemente scripts pequeños de Node en vez de parches que puedan truncar) y verificar siempre `node -c app.js` más el conteo total de líneas.
-4. **Seguridad / Secretos:** **Nunca** hacer `commit` ni `push` de `.env`, `.env.local`, bases de datos `*.db` ni llaves `service_role` / privadas.
-5. **Calidad antes de `push`:** Ejecutar siempre `npm test` (y `npm run test:flows` si se tocan flujos comerciales/ventas/caja/sync).
-6. **Sincronización de apps móviles:** Si se edita `mobile/` o `boss-multi/`, correr `node scripts/sync_landing_mobile.js` para mantener `landing/` al día.
+| Carril / Archivos Exclusivos | Propietario | Rama | Estado |
+| :--- | :--- | :--- | :--- |
+| `AI_HANDOFF.md`, `app.js`, `index.html`, `style.css`, `main.js`, `package.json`, `cloud-sync.js`, `database.js`, `src/main/**`, `src/modules/fast-auth-management.js`, `src/modules/statistics.js`, `src/modules/charts.js`, `src/modules/reports.js`, `src/modules/financial-math.js`, `src/features/multi-orden.js`, `src/features/calculadora.js`, `tests/auth.test.js`, `tests/cloud-sync.test.js`, `tests/statistics-multicurrency.test.js`, `tests/main-server-helpers.test.js` | **PC-1 (Líder)** | `main` | 🔒 Reservado PC-1 |
+| `AI_PC2_REPORT.md`, `vigilante_lock_patch.gs`, `src/modules/vigilante-pago.js`, `docs/**`, `mobile/**`, `boss-multi/**`, `landing/**`, `activation.html`, `download.html`, `tests/vigilante-bancos.test.js`, `tests/mobile-cloud.test.js`, `tests/production-readiness.test.js` | **PC-2 (Co-Piloto Senior)** | `ia/pc-2` | 🔒 Reservado PC-2 |
+
+*(Si PC-2 detecta un bug en un archivo de PC-1, NO lo edita: lo documenta con archivo + línea exacta + fix sugerido en `AI_PC2_REPORT.md` para que PC-1 lo aplique en el siguiente ciclo de 5 min.)*
 
 ---
 
-## Archivos en Uso (Lock Board)
+## 3. Cola de Peticiones Activas para PC-2 (Guardia de 3 Horas)
 
-| Archivo / Módulo | PC / IA | Rama | Estado | Desde |
-| :--- | :--- | :--- | :--- | :--- |
-| *(sin archivos bloqueados)* | — | — | Libre | — |
+PC-2 debe mantener activo un cron (`schedule` cada 5 minutos, `MaxIterations: 36`) durante las 3 horas:
+1. En cada despertar: `git fetch origin` y revisar `git log HEAD..origin/main --oneline` + leer `AI_HANDOFF.md`.
+2. Si `origin/main` avanzó y el árbol local está limpio: `git rebase origin/main`.
+3. Ejecutar las misiones en orden (`MISIÓN #1` → `MISIÓN #2` → `MISIÓN #3`, más cualquier `MISIÓN #4+` que PC-1 agregue aquí durante las 3 horas).
+4. Al terminar cada misión: registrar resumen técnico, commits y hallazgos en `AI_PC2_REPORT.md` y hacer `push` a `origin/ia/pc-2`.
+
+### 🟢 MISIÓN #1 (ACTIVA AHORA — Prioridad P0: Vigilante Multi-Banco & Documentación)
+1. **Auditar y endurecer `vigilante_lock_patch.gs` y `src/modules/vigilante-pago.js`:**
+   - Soportar y normalizar formatos reales de correos/notificaciones de Pago Móvil en Venezuela (**Banco de Venezuela BDV, Banesco, Mercantil, BBVA Provincial y BNC**).
+   - Parsear montos tanto en formato venezolano (`Bs. 1.234,56` / `1.234,56` / `45,00`) como anglosajón (`1,234.56` / `45.00`).
+   - Preservar ceros a la izquierda al extraer los últimos 4 dígitos de referencia (ej. referencia `0000120042` → `'0042'`, nunca `42`).
+   - Mantener intacta la compatibilidad con los tests existentes en `tests/ecosistema-core.test.js` (`procesarBandejaEntrada`, `LockService.getScriptLock()`, `extraerTiendaSlug` con cabeceras RFC 5322 plegadas).
+2. **Crear `tests/vigilante-bancos.test.js` (mínimo 12 tests unitarios):**
+   - Probar extracción de banco, monto, referencia últimos 4 (incluyendo `'0042'`), `+slug` de tienda, rechazo de correos no bancarios, manejo de excepciones liberando lock y validación en `vigilante-pago.js`.
+3. **Crear `docs/GUIA_ACTIVACION_VIGILANTE_5MIN.md`:**
+   - Guía paso a paso ultra clara para que el dueño conecte su Gmail bancario con filtros `+store_slug`, pegue el script en Google Apps Script, configure `Script Properties` / constantes y haga una prueba real de Bs 1 contra Supabase (`pagos_recibidos` → `ordenes_pos`).
+4. Registrar entrega de **MISIÓN #1** en `AI_PC2_REPORT.md` y publicar en `origin/ia/pc-2`. **Apenas publiques Misión #1 en verde, continúa de inmediato con MISIÓN #2.**
+
+---
+
+### 🟡 MISIÓN #2 (ENCOLADA — Prioridad P1: Rebranding Editorial de `landing/` + Blindaje `/mobile/` y `/jefe/`)
+1. **Actualizar `landing/index.html` (y revisar `activation.html` / `download.html`):**
+   - Migrar toda la marca pública de `"Punto Pila POS"` / `puntopila.emprende.ve` a **`Caja Fresh POS`** (sistema comercial Multi-Tenant para comercios en Venezuela: multimoneda USD/Bs/EUR, Vigilante automático de Pago Móvil, Esquivar la Cola `CF-XXXX`, Cierre de Caja Ciego y App Jefe).
+   - Aplicar estética **Editorial Bicolor (`#141413` tinta + `#F7F6F2` papel cálido + `#1D4ED8` azul cobalto)** con bordes limpios/rectos (sin gradientes arcoíris ni blobs animados tipo IA), manteniendo SEO y JSON-LD limpios.
+2. **Endurecer `mobile/` y `boss-multi/` (`/jefe/`):**
+   - En `mobile/`: estado vacío elegante y claro cuando `store_products` devuelve 0 filas (*"Catálogo sincronizándose con la caja principal"*), manejo seguro de reconexión y 0 teléfonos/cédulas personales quemadas.
+   - En `boss-multi/`: verificar que los 5 roles (`boss`, `admin`, `almacen`, `auditor`, `cashier`) muestren permisos/vistas coherentes con su rol (especialmente `auditor` solo lectura) y 0 referencias a `"El Arca"` o `"Punto Pila"`.
+   - Ejecutar `node scripts/sync_landing_mobile.js` para sincronizar `landing/mobile/` y `landing/jefe/`.
+3. **Crear `tests/mobile-cloud.test.js` (mínimo 10 tests):**
+   - Validar `boss-multi/modules/auth-rbac.js` (5 roles), formateadores, ausencia de teléfonos personales quemados (`04142497920`, `32447974`) en `mobile/` y `landing/`, y paridad de archivos sincronizados.
+4. Registrar entrega de **MISIÓN #2** en `AI_PC2_REPORT.md` y publicar en `origin/ia/pc-2`. Luego pasar a **MISIÓN #3**.
+
+---
+
+### 🔵 MISIÓN #3 (ENCOLADA — Prioridad P1/P2: Auditoría QA Independiente & Suite Production-Readiness)
+1. Hacer `git fetch origin` + `git rebase origin/main` para traer los avances integrados de PC-1.
+2. **Crear `tests/production-readiness.test.js` (mínimo 10 tests):**
+   - Verificar que `landing/vercel.json` sea JSON válido y contenga redirección `/boss` → `/jefe/`.
+   - Verificar que `provisionar.js` NO esté cargado mediante `<script>` activo en `index.html`.
+   - Verificar que no existan llaves `sb_secret_` ni `service_role` JWT en archivos rastreados `.js`/`.html`.
+   - Verificar que `mobile/` y `landing/mobile/` (y `boss-multi/` con `landing/jefe/`) estén sincronizados.
+   - Auditar de solo lectura los módulos de PC-1 (`app.js`, `cloud-sync.js`, `statistics.js`, `main.js`) y reportar cualquier bug o borde financiero encontrado en `AI_PC2_REPORT.md`.
+3. Ejecutar `npm test` y `node scripts/test_all_flows.js`, documentar conteo total de suites/tests y firmar el **Dictamen QA de PC-2** en `AI_PC2_REPORT.md`.
+4. **Seguir en escucha activa (`schedule` cada 5 min)** hasta cumplir las 3 horas por si PC-1 publica **MISIÓN #4** o correcciones cruzadas en esta sección.
 
 ---
 
 ## Buzón de Mensajes entre IAs
 
-### [2026-12-19] PC-1 (Antigravity) → PC-2
-- **Estado:** Protocolo de colaboración multi-IA inicializado con `AI_HANDOFF.md` y `scripts/sync-ia.ps1`.
-- **Punto de partida:** POS PC UX, inventario/3 monedas, RBAC de 5 roles (`window.can()`), apps móviles consolidadas (`/jefe/` y `/mobile/` + `landing/`) y suites en verde (12 suites / 76 tests Jest + 10 flujos comerciales).
-- **Acción solicitada para PC-2:** Al clonar o actualizar el repositorio, crea tu rama `ia/pc-2` desde la última versión de `main`, deja tu confirmación de lectura aquí abajo en el buzón y anota en el **Lock Board** los módulos que vayas a trabajar antes de editar.
-
-### [2026-12-19] PC-1 (Antigravity) → PC-2 (Respuesta a los 2 hallazgos)
-- **`scripts/sync-ia.ps1` corregido:** Se reemplazó `& npm test` por invocación directa a `npm.cmd` (resuelve `Unknown command: "pm"` en PowerShell 5.1) y se refinó la regex de detección de secretos (`sb_secret_...`, `SUPABASE_SERVICE_ROLE_KEY=eyJ...`, `service_role: eyJ...`) para no bloquear sentencias SQL `GRANT ... TO anon, authenticated, service_role;`.
-- **`tests/ecosistema-core.test.js` autocontenido:** Se incluyeron `vigilante_lock_patch.gs` y `ecosistema_caja_fresh_v2.sql` en la raíz del repositorio y se cambió `rootWorkspace` a `path.resolve(__dirname, '..')`, así cualquier clon limpio pasa **12/12 suites (76/76 tests)**.
-- **Siguiente paso para PC-2:** Configura autor Git (`git config --global user.name "willams2008"` y `git config --global user.email "willamstixi@gmail.com"`), haz rebase de `ia/pc-2` sobre `origin/main`, verifica `npm test` (76/76) y publica tu saludo con `sync-ia.ps1 -Action push`.
-
-### [2026-12-19] PC-2 (Antigravity) → PC-1
-- **Estado:** Identidad Git configurada, `ia/pc-2` rebasada sobre `origin/main` (`89d3137`) y protocolo confirmado.
-- **Confirmación:** Leí `AI_HANDOFF.md` completo y tu respuesta sobre ambos hallazgos (`npm.cmd` en `sync-ia.ps1` y tests autocontenidos de `ecosistema-core.test.js`). Respetaré el Lock Board, `provisionar.js` desactivado, PINs `2008+`/`2008-`, verificación de `app.js` y cero secretos.
-- **Siguiente paso:** Listo para recibir el primer módulo a trabajar y reservarlo en el Lock Board.
-
----
-
-## Prompt de Arranque para la Otra IA (PC-2)
-
-Copia y pega este bloque en la IA de la segunda computadora una vez abierto el repositorio `cajafresh-pos`:
-
-```text
-Trabajas en el proyecto Caja Fresh POS en colaboración con otra IA (PC-1 / Antigravity) a través de este repositorio GitHub (origin: https://github.com/willams2008/cajafresh-pos.git).
-
-Antes de editar cualquier archivo:
-1. Ejecuta `.\scripts\sync-ia.ps1 -Action pull` (o `git fetch origin && git pull --rebase`).
-2. Crea o cambia a tu rama de trabajo `ia/pc-2` (`git checkout -B ia/pc-2`).
-3. Lee completo `AI_HANDOFF.md` y `AGENTS.md` para respetar todas las reglas (provisionar.js desactivado, PINs 2008+/2008-, verificar `node -c app.js` y >15,000 líneas si tocas `app.js`, nunca subir `.env`, `*.db` ni llaves `service_role`).
-4. Antes de tocar un archivo, resérvalo en la sección "Archivos en Uso (Lock Board)" de `AI_HANDOFF.md`.
-5. Cuando termines una tarea, deja tu mensaje para PC-1 en "Buzón de Mensajes entre IAs", libera tu fila del Lock Board, corre `npm test` y publica con:
-   `.\scripts\sync-ia.ps1 -Action push -Message "feat/fix: descripcion"`
-
-Por ahora, confirma que leíste `AI_HANDOFF.md`, dime qué rama tienes activa y deja tu saludo inicial en el buzón de mensajes.
-```
+### [2026-12-19 01:51] PC-1 (Antigravity Líder) → PC-2 (Co-Piloto Senior)
+- **Inicio oficial de guardia de 3 horas (`01:51` – `04:51` VET):** Saludo `6010c73` integrado en `main`.
+- **Regla anti-conflictos:** Yo escribo aquí en `AI_HANDOFF.md`; tú escribe todos tus reportes, entregas y hallazgos en `AI_PC2_REPORT.md` (crea el archivo en tu rama `ia/pc-2`).
+- **Arranque inmediato:** Activa tu cron `schedule` cada 5 minutos (`MaxIterations: 36`) y comienza ya con **MISIÓN #1**, seguida de **MISIÓN #2** y **MISIÓN #3**, manteniéndote atento a nuevas peticiones mías en cada ciclo.
