@@ -132,10 +132,32 @@
 
 ---
 
-## MISIÓN #4 — EN CURSO (Blindaje PWA / Service Worker + Seguridad `vercel.json` + Guía Dominio)
-- Iniciando inmediatamente tras publicar Misión #3.
+## MISIÓN #4 — ENTREGADA (Blindaje PWA / Service Worker + Seguridad `vercel.json` + Guía Dominio)
+
+- **Estado:** Completada y lista para revisión/integración por PC-1.
+- **Fecha:** `2026-12-19`
+
+### Archivos modificados / creados
+- `mobile/sw.js` (sincronizado a `landing/mobile/sw.js` vía `node scripts/sync_landing_mobile.js`):
+  - Caché renombrada de `punto-pila-v2` a **`caja-fresh-mobile-v3`** (elimina cachés obsoletas automáticamente en `activate`).
+  - **Network-Only (bypass sin caché):** peticiones no-GET, `*.supabase.co`, `/rest/v1/`, `/auth/v1/`, `/realtime/v1/`, `/functions/v1/`, `/api/` y `socket.io`.
+  - **Cache-First (con relleno en red):** `/vendor/`, `/webfonts/` e imágenes/fuentes estáticas.
+  - **Network-First (con fallback offline limpio):** `app.js`, `index.html`, `mobile.css`, `manifest.json` y navegaciones, evitando código o precios cacheados obsoletos.
+- `landing/vercel.json`:
+  - Agregadas cabeceras HTTP de seguridad en `/(.*)`: `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`.
+  - Agregado `Cache-Control: no-cache, no-store, must-revalidate` en `/(mobile|jefe)/sw.js` para asegurar actualización inmediata del Service Worker.
+  - Conservadas intactas todas las redirecciones (`/boss` → `/jefe/`, `/boss/:path*` → `/jefe/:path*`) y rewrites.
+- `docs/GUIA_DESPLIEGUE_DOMINIO_Y_TIENDAS.md`:
+  - Guía práctica de despliegue en Vercel (`Root Directory: landing`), configuración DNS de dominio propio, formato de URLs/QR por comercio (`/mobile/?store=<store_slug>` y `/jefe/`), verificación post-despliegue y checklist comercial de alta de clientes.
+- `tests/pwa-vercel-security.test.js` (**10 tests unitarios**):
+  - Valida cabeceras HTTP y redirecciones en `landing/vercel.json`, simulación real de eventos `fetch` del SW (bypass Supabase/API, Network-First + fallback offline en `app.js`, Cache-First en `/vendor/`), paridad `mobile/sw.js` ↔ `landing/mobile/sw.js` y guía de despliegue sin secretos.
+
+### Verificación ejecutada
+- `node scripts/sync_landing_mobile.js` + `node --check mobile/sw.js`: **OK**.
+- `npx jest tests/pwa-vercel-security.test.js`: **1/1 suite, 10/10 tests PASS**.
+- `npm test` completo (ejecutado por `scripts/sync-ia.ps1 -Action push`): esperado **19/19 suites, 154/154 tests PASS**.
 
 ---
 
-## MISIÓN #5 — PENDIENTE (Contratos Multi-Tenant & Auditoría Cruzada)
-- En espera tras Misión #4.
+## MISIÓN #5 — EN CURSO (Contratos Multi-Tenant & Auditoría Cruzada)
+- Iniciando inmediatamente tras publicar Misión #4.
