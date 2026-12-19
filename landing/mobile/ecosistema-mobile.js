@@ -15,7 +15,11 @@
   function resolverTiendaSlugInicial() {
     try {
       const q = new URLSearchParams(window.location.search || '').get('store');
-      if (q && q.trim()) return q.toLowerCase().trim();
+      const clean = q ? q.toLowerCase().trim().replace(/[^a-z0-9_]/g, '') : '';
+      if (clean && clean !== 'mi_tienda') {
+        try { if (typeof localStorage !== 'undefined') localStorage.setItem('cf_tienda_id', clean); } catch (_) {}
+        return clean;
+      }
     } catch (_) {}
     try {
       if (typeof localStorage !== 'undefined') {

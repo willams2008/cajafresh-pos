@@ -2448,15 +2448,18 @@ ipcMain.handle('cloud-sync-configure', async (event, cfg) => {
         } catch(e) {}
         
         if (cfg && typeof cfg === 'object') {
-            if (cfg.supabaseUrl !== undefined) settings.supabaseUrl = cfg.supabaseUrl;
-            if (cfg.supabaseKey !== undefined) settings.supabaseKey = cfg.supabaseKey;
-            if (cfg.storeId !== undefined) settings.storeId = cfg.storeId;
-            if (cfg.tenantId !== undefined) settings.tenantId = cfg.tenantId;
-            if (cfg.storeName !== undefined) settings.storeName = cfg.storeName;
-            if (cfg.brandName !== undefined) settings.brandName = cfg.brandName;
-            if (cfg.storeType !== undefined) settings.storeType = cfg.storeType;
-            if (cfg.cloudflareToken !== undefined) settings.cloudflareToken = cfg.cloudflareToken;
-            if (cfg.cloudflareDomain !== undefined) settings.cloudflareDomain = cfg.cloudflareDomain;
+            const allowedKeys = [
+                'supabaseUrl', 'supabaseKey', 'storeId', 'tenantId',
+                'storeName', 'brandName', 'storeType',
+                'cloudflareToken', 'cloudflareDomain',
+                'exchangeRate', 'euroRate',
+                'pmBank', 'pmPhone', 'pmCi',
+                'whatsappNumber', 'bossPhone', 'bossName',
+                'productionMode', 'disableTestPins', 'vigilanteAliasEmail'
+            ];
+            for (const key of allowedKeys) {
+                if (cfg[key] !== undefined) settings[key] = cfg[key];
+            }
         }
         
         fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));

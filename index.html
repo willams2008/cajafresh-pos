@@ -2756,10 +2756,22 @@
                     </h2>
                     <p class="text-xs text-slate-500 font-medium mt-0.5">Ajustes de empresa, cuentas de pago, app móvil, sucursales y seguridad</p>
                 </div>
-                <button id="save-settings-btn"
-                    class="bg-brand-600 hover:bg-brand-700 text-white font-black py-3 px-8 rounded-2xl text-xs uppercase tracking-wider shadow-lg shadow-brand-500/20 transition-all active:scale-95 flex items-center gap-2">
-                    <i class="fas fa-floppy-disk"></i> Guardar Cambios
-                </button>
+                <div class="flex items-center gap-2.5">
+                    <button type="button" onclick="if(window.openFirstTimeSetup) window.openFirstTimeSetup(1);"
+                        class="bg-[#F7F6F2] hover:bg-[#EAE7DF] text-[#141413] border border-[#D8D5CC] font-bold py-2.5 px-4 rounded-xl text-xs uppercase tracking-wider transition-colors flex items-center gap-2 cursor-pointer"
+                        title="Abrir el asistente de puesta en marcha de 6 pasos">
+                        <i class="fas fa-sliders text-[#1D4ED8]"></i> Asistente Inicial
+                    </button>
+                    <button type="button" onclick="if(window.openFirstTimeSetup) window.openFirstTimeSetup(6);"
+                        class="bg-[#141413] hover:bg-[#262623] text-[#F7F6F2] font-bold py-2.5 px-4 rounded-xl text-xs uppercase tracking-wider transition-colors flex items-center gap-2 cursor-pointer"
+                        title="Ver e imprimir los códigos QR de App Cliente y App Jefe">
+                        <i class="fas fa-qrcode text-[#93C5FD]"></i> Kit QR Móvil
+                    </button>
+                    <button id="save-settings-btn"
+                        class="bg-brand-600 hover:bg-brand-700 text-white font-black py-3 px-8 rounded-2xl text-xs uppercase tracking-wider shadow-lg shadow-brand-500/20 transition-all active:scale-95 flex items-center gap-2">
+                        <i class="fas fa-floppy-disk"></i> Guardar Cambios
+                    </button>
+                </div>
             </header>
 
             <!-- Pestañas de Navegación de Configuración -->
@@ -5302,6 +5314,7 @@
     <script src="src/modules/notifications.js"></script>
     <script src="src/modules/auto-update.js"></script>
     <script src="src/modules/fast-auth-management.js"></script>
+    <script src="src/modules/first-time-setup.js"></script>
     <script src="src/renderer/analytics-financiero.js"></script>
     <script src="src/features/calculadora.js"></script>
     <script src="src/renderer/funciones-pendientes.js"></script>

@@ -26,6 +26,22 @@ const DEFAULT_SUPA_URL = 'https://effgvevvnfzcuvtulyvs.supabase.co';
 const DEFAULT_SUPA_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVmZmd2ZXZ2bmZ6Y3V2dHVseXZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY5NTg0MzgsImV4cCI6MjA5MjUzNDQzOH0.0WzyJcGCuGYfJAIE9g1Gxcm5G4thooHxDV0a4D5jMVk';
 
 async function init() {
+    let urlTenant = '';
+    try {
+        const qp = new URLSearchParams(window.location.search || '');
+        const rawTenant = (qp.get('tenant') || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+        const rawStore = (qp.get('store') || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+        if (rawTenant && rawTenant !== 'tenant_default') {
+            urlTenant = rawTenant;
+            tenantId = rawTenant;
+            localStorage.setItem('boss_tenant_id', rawTenant);
+        }
+        if (rawStore && rawStore !== 'mi_tienda') {
+            currentStoreId = rawStore;
+            localStorage.setItem('cf_tienda_id', rawStore);
+        }
+    } catch (_) {}
+
     try {
         const res = await fetch('/api/boss/config');
         const cfg = await res.json();
@@ -35,7 +51,7 @@ async function init() {
             localStorage.setItem('sb_url', supabaseUrl);
             localStorage.setItem('sb_key', supabaseKey);
         }
-        if (cfg.tenantId) {
+        if (!urlTenant && cfg.tenantId && cfg.tenantId !== 'tenant_default') {
             tenantId = cfg.tenantId;
             localStorage.setItem('boss_tenant_id', tenantId);
         }
