@@ -128,7 +128,12 @@ try {
             # Ejecutar pruebas unitarias antes de publicar (salvo -SkipTests)
             if (-not $SkipTests) {
                 Write-Host "Ejecutando pruebas unitarias (npm test)..." -ForegroundColor Cyan
-                & npm test
+                $npmExe = Get-Command npm.cmd -ErrorAction SilentlyContinue
+                if ($npmExe) {
+                    & $npmExe.Source test
+                } else {
+                    npm test
+                }
                 if ($LASTEXITCODE -ne 0) {
                     Write-Host "[BLOQUEADO] 'npm test' fallo. Corrige los errores antes de hacer push." -ForegroundColor Red
                     exit 1
@@ -163,16 +168,17 @@ try {
                 exit 1
             }
 
-            # Bloquear referencia accidental a llaves service_role en lineas agregadas (excluyendo docs/este guard)
+            # Bloquear llaves secretas reales en lineas agregadas (evita falsos positivos en SQL GRANT ... service_role)
             $diffCheckFiles = @($stagedFiles | Where-Object {
                 $_ -ne 'AI_HANDOFF.md' -and $_ -ne 'scripts/sync-ia.ps1'
             })
             if ($diffCheckFiles.Count -gt 0) {
                 $diffLines = & git diff --cached --unified=0 -- @diffCheckFiles
-                $leakedLines = @($diffLines | Where-Object { $_ -match '^\+[^+].*service_role' })
+                $secretPattern = '^\+[^+].*(sb_secret_[A-Za-z0-9_-]+|SUPABASE_SERVICE_ROLE_KEY\s*=\s*[''"]?eyJ|service_role[''"]?\s*[:=]\s*[''"]?eyJ)'
+                $leakedLines = @($diffLines | Where-Object { $_ -match $secretPattern })
                 if ($leakedLines.Count -gt 0) {
                     & git reset --quiet
-                    Write-Host "[BLOQUEADO] Se detecto 'service_role' en el diff staged. Revisa y elimina cualquier llave privada:" -ForegroundColor Red
+                    Write-Host "[BLOQUEADO] Se detecto una llave privada/secret en el diff staged. Revisa y eliminala:" -ForegroundColor Red
                     $leakedLines | Select-Object -First 5 | ForEach-Object { Write-Host ("  " + $_) -ForegroundColor Red }
                     exit 1
                 }

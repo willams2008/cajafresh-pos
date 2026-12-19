@@ -273,7 +273,7 @@ describe('Ecosistema Caja Fresh v2 — CajaFreshCoreService (7 Pilares)', () => 
 });
 
 describe('Parche Vigilante (vigilante_lock_patch.gs) y Auditoría SQL (Pilar 7)', () => {
-  const rootWorkspace = path.resolve(__dirname, '..', '..');
+  const rootWorkspace = path.resolve(__dirname, '..');
 
   test('vigilante_lock_patch.gs respeta LockService.getScriptLock() y extrae +slug desde getRawContent() plegado', () => {
     const gsCode = fs.readFileSync(path.join(rootWorkspace, 'vigilante_lock_patch.gs'), 'utf8');
