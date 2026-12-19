@@ -77,5 +77,65 @@
 
 ---
 
-## MISIÓN #3 — EN CURSO (Auditoría QA Independiente & Suite Production-Readiness)
-- Siguiente paso inmediato tras publicar Misión #2.
+## MISIÓN #3 — ENTREGADA (Auditoría QA Independiente & Suite Production-Readiness)
+
+- **Estado:** Completada y lista para revisión/integración por PC-1.
+- **Base sincronizada:** `origin/main` (`258d280`, Hitos PC1-2 a PC1-7 integrados).
+- **Fecha:** `2026-12-19`
+
+### Archivos creados
+- `tests/production-readiness.test.js` (**12 tests independientes de QA**):
+  1. `landing/vercel.json` válido con `cleanUrls: true` y redirecciones `/boss` → `/jefe/` y `/boss/:path*` → `/jefe/:path*`.
+  2. `index.html` libre de `<script>` activo para `provisionar.js` (ignorando comentarios HTML).
+  3. Escaneo de secretos `sb_secret_` en todos los archivos rastreados `.js`/`.html` (excluyendo la validación interna del bundle UMD `landing/shared/supabase.js`).
+  4. Decodificación base64url de todos los JWT en `.js`/`.html` rastreados verificando `role !== 'service_role'`.
+  5. Verificación de `git ls-files`: cero `.env` reales y cero bases `*.db` / `*.sqlite` / `-wal` / `-shm`.
+  6. Paridad exacta de archivos y contenido entre `mobile/` ↔ `landing/mobile/` y `boss-multi/` ↔ `landing/jefe/`.
+  7. Integridad de `app.js`: sintaxis JS válida (`new vm.Script`) y **15,426 líneas** (`> 15,000`).
+  8. Empaquetado ASAR en `package.json`: `productName === "Caja Fresh POS"` y exclusión de `!.env*`, `!cajafresh.db*`, `!*.sql`, `!*.gs`, `!AI_HANDOFF.md`, `!AI_PC2_REPORT.md`.
+  9. Carga limpia (`require`) de `src/modules/financial-math.js`, `src/main/boss-auth.js` y `src/main/payment-sms.js`.
+  10. Compilación de `vigilante_lock_patch.gs` y presencia de `procesarBandejaEntrada`, `extraerTiendaSlug`, `extraerDatosPagoMovil`.
+  11. `ecosistema_caja_fresh_v2.sql`: `ENABLE ROW LEVEL SECURITY` y presencia de RPCs transaccionales clave (`procesar_pago_movil`, `reclamar_pago_por_referencia`, `crear_orden_pago_mixto`, `ejecutar_cierre_caja_ciego`).
+  12. `docs/GUIA_ACTIVACION_VIGILANTE_5MIN.md` presente y sin secretos reales.
+
+### Verificación ejecutada
+- `node -c app.js`: **OK** (`15,426` líneas).
+- `npx jest tests/production-readiness.test.js`: **1/1 suite, 12/12 tests PASS**.
+- `npm test` (suite completa): **18/18 suites, 144/144 tests PASS** (`8.964 s`).
+- `node scripts/test_all_flows.js`: **10/10 flujos comerciales PASS (100%)**.
+
+### Auditoría QA Independiente (Solo Lectura sobre Módulos de PC-1)
+*(Ningún archivo del carril de PC-1 fue editado; hallazgos ordenados por severidad con archivo, línea y fix sugerido.)*
+
+1. **[Media] `src/main/payment-sms.js` líneas 48–50 (`parseFlexibleAmount`):**
+   - **Problema:** Cuando `rawStr` contiene solo comas y no punto (`hasComma && !hasDot`), hace `normalized = s.replace(',', '.')`. Un monto con separador de miles anglosajón como `'1,500'` se interpreta como `1.5` (error de 1000×) y `'1,234,567'` como `1.234`.
+   - **Fix sugerido:** Si hay múltiples comas o exactamente 3 dígitos tras la única coma, eliminar todas las comas como separador de miles; solo tratar la coma como decimal cuando tenga 1–2 dígitos posteriores (misma lógica de `parsearMontoBs_` en `vigilante_lock_patch.gs`).
+2. **[Media] `src/modules/statistics.js` líneas 96–108 (`computeMetrics` — pagos mixtos):**
+   - **Problema:** Solo lee `part.amountVES`, `part.amountEUR` y `part.amountUSD ?? part.amount`, omitiendo los alias `part.vesAmount`, `part.eurAmount`, `part.usdAmount` que sí soporta `src/modules/financial-math.js` (líneas 92–94). Además, si `s.payments` llega serializado como string JSON desde SQLite, `Array.isArray(s.payments)` devuelve `false` y cae en el método único de cabecera en vez de desempacar el pago mixto.
+   - **Fix sugerido:** Parsear `typeof s.payments === 'string'` con `JSON.parse` protegido y aceptar `part.vesAmount ?? part.amountVES`, `part.eurAmount ?? part.amountEUR` y `part.usdAmount ?? part.amountUSD ?? part.amount`.
+3. **[Media · Seguridad Multi-Tenant] `cloud-sync.js` líneas 267–273 (`pullCatalogFromCloud`):**
+   - **Problema:** Cuando un `kiosko` sin productos propios intenta cargar desde almacenes y falla la consulta filtrada por `tenant_id`, el `catch` hace fallback a `stores?store_type=eq.warehouse&select=id` **sin filtro `tenant_id`**. Si en algún entorno RLS de `stores`/`store_products` fuera permisivo para `anon`, un kiosko vacío podría importar catálogo de otro negocio.
+   - **Fix sugerido:** Eliminar el fallback sin `tenant_id` en la consulta de almacenes (si falla la query filtrada, registrar advertencia y retornar vacío sin cruzar tenants).
+4. **[Baja] `src/main/payment-sms.js` línea 84 (`parseSMSPayment` — `refRegex`):**
+   - **Problema:** `CONFIRMACION|OPERACION(?:\s+NRO)?` no contempla tildes (`CONFIRMACIÓN`, `OPERACIÓN`) ni punto abreviado (`NRO.`), enviando SMS/correos como `"Operación Nro.: 0011223344"` al fallback genérico.
+   - **Fix sugerido:** Cambiar a `CONFIRMACI[OÓ]N|OPERACI[OÓ]N(?:\s+NRO\.?)?`.
+5. **[Baja · Anti-Fuerza Bruta] `src/main/boss-auth.js` líneas 160–164 (`handleBossAuthRequest`):**
+   - **Problema:** Prioriza `headers['x-forwarded-for']` sin distinguir si hay proxy delante ni tomar solo el primer IP; un atacante en LAN podría variar `X-Forwarded-For` en cada intento para evadir el bloqueo por IP (`maxFails: 5`).
+   - **Fix sugerido:** Confiar en `cf-connecting-ip` / primer IP de `x-forwarded-for` solo cuando el socket provenga de loopback/proxy confiable, o usar `req.socket.remoteAddress` en LAN directa.
+6. **[Informativo] `src/modules/financial-math.js` líneas 149–152 (`calcCierreTotals`):**
+   - La lógica de exclusión de anuladas, desempacado de pagos mixtos y conversión cruzada `EUR ↔ Bs ↔ USD` es limpia y consistente; únicamente documentar que si la tasa cambia a mitad de turno, el consolidado final `totalUSD`/`totalVES` se valora a tasa vigente (`er`/`euroRate`), lo que es esperado para arqueo físico pero difiere del acumulado histórico por ticket.
+
+### Dictamen QA de PC-2
+- **Fecha:** `2026-12-19`
+- **Cobertura verificada:** **18/18 suites Jest (144/144 tests PASS)** + **10/10 flujos comerciales SQLite/POS PASS** + `app.js` intacto (`15,426` líneas, sintaxis válida) + 0 secretos reales / 0 JWT `service_role` rastreados.
+- **Veredicto:** **APROBADO CON OBSERVACIONES MENORES** (apto para despliegue; se recomienda a PC-1 aplicar los 3 hallazgos de severidad Media en el siguiente ciclo antes de liberar instalador final).
+
+---
+
+## MISIÓN #4 — EN CURSO (Blindaje PWA / Service Worker + Seguridad `vercel.json` + Guía Dominio)
+- Iniciando inmediatamente tras publicar Misión #3.
+
+---
+
+## MISIÓN #5 — PENDIENTE (Contratos Multi-Tenant & Auditoría Cruzada)
+- En espera tras Misión #4.
