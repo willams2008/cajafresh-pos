@@ -1,7 +1,7 @@
 {
   "name": "puntopila-pos",
   "version": "1.9.2",
-  "description": "Sistema POS Punto Pila - BI Pro & Gestión Inteligente",
+  "description": "Caja Fresh POS - Sistema Comercial Multi-Moneda y Gestión Inteligente",
   "main": "main.js",
   "scripts": {
     "start": "set ELECTRON_RUN_AS_NODE=&& electron .",
@@ -10,12 +10,12 @@
     "test:ecosistema": "node scripts/test_ecosistema_supabase.js",
     "check:incidents": "node scripts/check_incidents.js",
     "build": "electron-builder",
-    "package": "electron-packager . \"Punto Pila POS\" --platform=win32 --arch=x64 --out=dist --overwrite",
+    "package": "electron-packager . \"Caja Fresh POS\" --platform=win32 --arch=x64 --out=dist --overwrite",
     "publish": "electron-builder -p always"
   },
   "build": {
     "appId": "com.puntopila.pos",
-    "productName": "Punto Pila POS",
+    "productName": "Caja Fresh POS",
     "directories": {
       "output": "dist_FINAL"
     },
@@ -59,7 +59,31 @@
       "!cdp_*",
       "!run_sql_*",
       "!extract_token*",
-      "!get_*"
+      "!get_*",
+      "!AI_HANDOFF.md",
+      "!AI_PC2_REPORT.md",
+      "!docs/**/*",
+      "!scripts/**/*",
+      "!tools/**/*",
+      "!*.sql",
+      "!*.gs",
+      "!*.backup",
+      "!index_*.html",
+      "!capture_token.js",
+      "!create_*.js",
+      "!do_*",
+      "!fill_*",
+      "!find_*",
+      "!go_*",
+      "!intercept_token.js",
+      "!merge_html*.js",
+      "!check_*.js",
+      "!explore_org.js",
+      "!connect_opera.js",
+      "!opera_search.js",
+      "!preguntar_google.js",
+      "!youtube_aquino.js",
+      "!tmp_*"
     ],
     "asar": true,
     "asarUnpack": [
@@ -67,7 +91,7 @@
       "node_modules/ngrok/**/*"
     ]
   },
-  "author": "Punto Pila",
+  "author": "Caja Fresh",
   "license": "ISC",
   "devDependencies": {
     "@babel/parser": "^8.0.4",

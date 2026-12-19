@@ -12881,61 +12881,10 @@ function _calcDenomVES() {
 }
 
 function _calcCierreTotals() {
-    let usd = 0, ves = 0, eur = 0, card = 0, pm = 0, transfer = 0;
-    let txCount = 0;
-    let creditTotalUSD = 0;
-
-    sales.forEach(s => {
-        // Parse payments array if present (Mixed payment or partial credit)
-        if (s.payments) {
-            try {
-                const payments = typeof s.payments === 'string' ? JSON.parse(s.payments) : s.payments;
-                if (Array.isArray(payments) && payments.length > 0) {
-                    txCount++;
-                    payments.forEach(p => {
-                        const m = p.method;
-                        const pUSD = Number(p.usdAmount) || 0;
-                        const pVES = Number(p.vesAmount) || (pUSD * (settings.exchangeRate || 36.5));
-                        const pEUR = Number(p.eurAmount) || 0;
-
-                        if (m === 'cash-usd') usd += pUSD;
-                        else if (m === 'cash-ves') ves += pVES;
-                        else if (m === 'cash-eur') eur += pEUR;
-                        else if (m === 'card-ves' || m === 'card') card += pVES;
-                        else if (m === 'pago-movil') pm += pVES;
-                        else if (m === 'transfer') transfer += pVES;
-                    });
-
-                    if (s.status === 'pending') {
-                        const totalPaidUSD = payments.reduce((acc, p) => acc + (Number(p.usdAmount) || 0), 0);
-                        const remainingUSD = Math.max(0, (Number(s.totalUSD) || 0) - totalPaidUSD);
-                        creditTotalUSD += remainingUSD;
-                    }
-                    return;
-                }
-            } catch(e) {}
-        }
-
-        // Regular single-method sales
-        if (s.status === 'pending' || s.method === 'Crédito' || s.method === 'Fiado') {
-            creditTotalUSD += Number(s.totalUSD) || 0;
-            return;
-        }
-
-        txCount++;
-        const m = s.method;
-        if (m === 'cash-usd') usd += Number(s.totalUSD) || 0;
-        else if (m === 'cash-ves') ves += Number(s.totalVES) || 0;
-        else if (m === 'cash-eur') eur += Number(s.totalEUR) || 0;
-        else if (m === 'card-ves' || m === 'card') card += Number(s.totalVES) || 0;
-        else if (m === 'pago-movil') pm += Number(s.totalVES) || 0;
-        else if (m === 'transfer') transfer += Number(s.totalVES) || 0;
-    });
-
-    const er = settings.exchangeRate || 36.5;
-    const totalUSD = usd + (ves / er) + (card / er) + (pm / er) + (transfer / er) + eur;
-    const totalVES = ves + card + pm + transfer + (eur * (settings.euroRate || er));
-    return { usd, ves, eur, card, pm, transfer, creditTotalUSD, totalUSD, totalVES, txCount };
+    if (typeof window !== 'undefined' && window.FinancialMath && typeof window.FinancialMath.calcCierreTotals === 'function') {
+        return window.FinancialMath.calcCierreTotals(sales, settings);
+    }
+    return { usd: 0, ves: 0, eur: 0, card: 0, pm: 0, transfer: 0, creditTotalUSD: 0, totalUSD: 0, totalVES: 0, txCount: 0 };
 }
 
 window.closeCierreModal = () => {
