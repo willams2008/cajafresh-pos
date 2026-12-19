@@ -41,6 +41,13 @@ const { spawn, execSync } = require('child_process');
 const https = require('https');
 const { initDatabase, api: dbApi, migrateOrphanData } = require('./database');
 const CloudSync = require('./cloud-sync');
+const { createBossAuthController } = require('./src/main/boss-auth');
+const {
+    parseSMSPayment,
+    createDuplicatePaymentTracker,
+    validateWebhookTunnelAuth,
+    selectPreferredLocalIP
+} = require('./src/main/payment-sms');
 
 // --- STARTUP DIAGNOSTIC LOG (Optimizado para discos HDD y PCs de bajos recursos) ---
 const startupLogPath = path.join(app.getPath('userData'), 'startup_debug.log');
@@ -603,20 +610,11 @@ function logWA(msg) {
 }
 
 // ------------------------------------------
-// PAGO MÓVIL CACHE DEDUPLICATOR
+// PAGO MÓVIL CACHE DEDUPLICATOR (src/main/payment-sms.js)
 // ------------------------------------------
-const processedPaymentRefs = new Set();
-// Mantener el cache pequeño para no consumir memoria infinita
+const _paymentDedupTracker = createDuplicatePaymentTracker(100);
 function isDuplicatePayment(ref) {
-    if (!ref || ref === "---") return false;
-    if (processedPaymentRefs.has(ref)) return true;
-    
-    processedPaymentRefs.add(ref);
-    if (processedPaymentRefs.size > 100) {
-        const firstValue = processedPaymentRefs.values().next().value;
-        processedPaymentRefs.delete(firstValue);
-    }
-    return false;
+    return _paymentDedupTracker.isDuplicatePayment(ref);
 }
 
 function updateWAStatus(newStatus) {
@@ -934,23 +932,7 @@ setInterval(async () => {
 
 // Obtener la IP local de la PC (Priorizando 192.168.x.x)
 function getLocalIP() {
-    const interfaces = os.networkInterfaces();
-    let fallbackIP = 'localhost';
-    
-    for (let devName in interfaces) {
-        let iface = interfaces[devName];
-        for (let i = 0; i < iface.length; i++) {
-            let alias = iface[i];
-            if (alias.family === 'IPv4' && alias.address !== '127.0.0.1' && !alias.internal) {
-                // Si encontramos una IP que empieza por 192.168 (común en routers), la preferimos
-                if (alias.address.startsWith('192.168.')) {
-                    return alias.address;
-                }
-                fallbackIP = alias.address;
-            }
-        }
-    }
-    return fallbackIP;
+    return selectPreferredLocalIP(os.networkInterfaces());
 }
 
 async function getPublicIP() {
@@ -1014,103 +996,7 @@ async function updateDiscovery(localIP, tunnelUrl) {
     req.end();
 }
 
-// ==========================================
-// PAGO MÓVIL SMS PARSER (VENEZUELA)
-// ==========================================
-function parseSMSPayment(text, from) {
-    if (!text) return null;
-
-    // Normalización: Limpiar el texto para análisis universal
-    // Quitar saltos de línea y excesos de espacios para que el regex /s funcione mejor
-    const cleanText = text.replace(/\s+/g, ' ').trim();
-    const uppercaseText = cleanText.toUpperCase();
-
-    let amount = 0;
-    let reference = "---";
-    let bank = "Desconocido";
-
-    // 1. EXTRACTOR UNIVERSAL DE MONTOS (VEN)
-    // Busca números como 1.250,00 o 46.000,00 o 100,00
-    // Prefijos comunes: Bs, Bs., Monto de:, Cantidad:, por la suma de:
-    const amountRegex = /(?:BS\.?|MONTO(?:\s?DE)?|CANTIDAD(?:\s?DE)?|SUMA(?:\s?DE)?)\s?:?\s*([\d.]+,\d{2})/i;
-    const amountMatch = cleanText.match(amountRegex);
-
-    if (amountMatch) {
-        // Normalización venezolana: eliminar puntos de miles, cambiar coma decimal por punto
-        amount = parseFloat(amountMatch[1].replace(/\./g, '').replace(',', '.'));
-    } else {
-        // Fallback: Buscar cualquier número con formato de decimales (,XX) que no sea una fecha
-        const fallbackAmountRegex = /(?:^|\s)([\d.]+,\d{2})(?:\s|$)/;
-        const fallbackMatch = cleanText.match(fallbackAmountRegex);
-        if (fallbackMatch) {
-            amount = parseFloat(fallbackMatch[1].replace(/\./g, '').replace(',', '.'));
-        }
-    }
-
-    // 2. EXTRACTOR UNIVERSAL DE REFERENCIAS
-    // Busca secuencias de 6 a 14 dígitos que no sean el monto
-    // Prefijos: Ref, Referencia, #, Confirmacion, Nro
-    const refRegex = /(?:REF\.?|REFERENCIA|CONFIRMACION|NRO|#)\s?:?\s*(\d{6,14})/i;
-    const refMatch = cleanText.match(refRegex);
-
-    if (refMatch) {
-        reference = refMatch[1].trim();
-    } else {
-        // Fallback: Buscar cualquier número largo que no sea la fecha ni el monto
-        const fallbackRefRegex = /(?:\s|^)(\d{6,14})(?:\s|$)/g;
-        let m;
-        while ((m = fallbackRefRegex.exec(cleanText)) !== null) {
-            const potentialRef = m[1];
-            if (potentialRef !== amountMatch?.[1]?.replace(/\D/g, '')) {
-                reference = potentialRef;
-                break;
-            }
-        }
-    }
-
-    // 3. DICCIONARIO UNIVERSAL DE BANCOS (VENEZUELA)
-    const bankKeywords = {
-        'BANESCO': 'Banesco',
-        'VENEZUELA': 'BDV',
-        'BDV': 'BDV',
-        'MERCANTIL': 'Mercantil',
-        'PROVINCIAL': 'Provincial',
-        'BBVA': 'Provincial',
-        'BANCARIBE': 'Bancaribe',
-        'BNC': 'BNC',
-        'BANCAMIGA': 'Bancamiga',
-        'BANPLUS': 'Banplus',
-        'TESORO': 'B. Tesoro',
-        'BICENTENARIO': 'Bicentenario',
-        'PLAZA': 'B. Plaza',
-        'ACTIVO': 'B. Activo',
-        'EXTERIOR': 'B. Exterior',
-        'CARONI': 'B. Caroní',
-        'AGRICOLA': 'B. Agrícola',
-        'SOFITASA': 'Sofitasa',
-        'VENEZOLANO DE CREDITO': 'VDC',
-        'RESERVA': 'B. Reserva',
-        'DEL SUR': 'Del Sur'
-    };
-
-    for (const key in bankKeywords) {
-        if (uppercaseText.includes(key)) {
-            bank = bankKeywords[key];
-            break;
-        }
-    }
-
-    // Si no se detectó banco pero tenemos remitente, usar remitente
-    if (bank === "Desconocido" && from) bank = from;
-
-    if (amount > 0 && reference !== "---") {
-        console.log(`[ANALYZER] Pago detectado con éxito: ${amount} Bs | Ref: ${reference} | Banco: ${bank}`);
-        return { bank, amount, reference, rawText: text };
-    } else {
-        console.log(`[ANALYZER] Análisis fallido o incompleto. Monto: ${amount}, Ref: ${reference}, Banks Found: ${bank !== "Desconocido"}`);
-        return null;
-    }
-}
+// PAGO MÓVIL SMS PARSER movido a src/main/payment-sms.js
 
 function killPortProcess(port) {
     try {
@@ -1299,14 +1185,11 @@ function startServer() {
     // en la cabecera 'x-webhook-secret' o en el campo 'secret' del cuerpo. La red local no lo exige.
     serverApp.post('/api/sms-payment', (req, res) => {
         const data = req.body || {};
-        const viaTunnel = !!(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.headers['x-forwarded-host']);
-        if (viaTunnel) {
-            const expected = getPersistentSettings().smsWebhookSecret || process.env.SMS_WEBHOOK_SECRET || '';
-            const provided = req.headers['x-webhook-secret'] || data.secret || '';
-            if (!expected || provided !== expected) {
-                console.warn('⛔ /api/sms-payment rechazado: petición remota sin secreto válido.');
-                return res.status(403).json({ success: false, message: 'Secreto de webhook inválido o no configurado' });
-            }
+        const expectedSecret = getPersistentSettings().smsWebhookSecret || process.env.SMS_WEBHOOK_SECRET || '';
+        const authCheck = validateWebhookTunnelAuth(req, expectedSecret);
+        if (!authCheck.allowed) {
+            console.warn('⛔ /api/sms-payment rechazado: petición remota sin secreto válido.');
+            return res.status(authCheck.status || 403).json({ success: false, message: authCheck.message });
         }
         console.log('📩 Recepción de notificación de pago:', data);
 
@@ -1362,20 +1245,14 @@ function startServer() {
         res.sendFile(path.join(__dirname, 'dashboard.html'));
     });
 
-    // BOSS API: sesiones con token aleatorio + protección de endpoints sensibles
-    const bossSessions = new Map(); // token -> expiresAt
-    const BOSS_SESSION_TTL = 8 * 60 * 60 * 1000;
-    const bossAuthFails = new Map(); // ip -> { count, until }
-    function requireBossAuth(req, res, next) {
-        const header = req.headers['authorization'] || '';
-        const token = header.startsWith('Bearer ') ? header.slice(7) : (req.headers['x-boss-token'] || '');
-        const exp = token ? bossSessions.get(token) : null;
-        if (!exp || exp < Date.now()) {
-            if (token) bossSessions.delete(token);
-            return res.status(401).json({ success: false, error: 'No autorizado' });
-        }
-        next();
-    }
+    // BOSS API: Controlador modular extraído a src/main/boss-auth.js
+    const bossPinPath = path.join(app.getPath('userData'), 'boss_pin.json');
+    const bossAuthController = createBossAuthController({
+        getPersistentSettings,
+        dbApi,
+        bossPinPath
+    });
+    const requireBossAuth = bossAuthController.requireBossAuth;
 
     // DASHBOARD API: Datos en tiempo real (protegido con requireBossAuth)
     let lastDashboardData = null;
@@ -1410,103 +1287,8 @@ function startServer() {
         res.json(lastDashboardData || { today: { totalVES: 0, totalUSD: 0, tickets: 0, items: 0 }, recentSales: [], alerts: { lowStock: [], outOfStock: [] }, inventory: { total: 0 } });
     });
 
-    // BOSS API: Auth (Verificación criptográfica PBKDF2 contra SQLite + PIN configurado, sin claves maestras hardcodeadas)
-    const bossPinPath = path.join(app.getPath('userData'), 'boss_pin.json');
-    serverApp.post('/api/boss/auth', async (req, res) => {
-        const ip = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
-        const fails = bossAuthFails.get(ip);
-        if (fails && fails.until > Date.now()) {
-            return res.status(429).json({ success: false, error: 'Demasiados intentos. Espera unos minutos.' });
-        }
-        const { pin } = req.body || {};
-        const candidatePin = pin !== undefined && pin !== null ? String(pin).trim() : '';
-        if (!candidatePin) {
-            return res.json({ success: false });
-        }
-
-        let storedPin = null;
-        try {
-            const data = JSON.parse(fs.readFileSync(bossPinPath, 'utf8'));
-            if (data && data.pin && String(data.pin).trim()) storedPin = String(data.pin).trim();
-        } catch(e) {}
-
-        const userSettings = getPersistentSettings();
-        const configuredPins = [storedPin, userSettings.bossPin, userSettings.adminPin, process.env.BOSS_PIN]
-            .filter(p => p !== undefined && p !== null && String(p).trim().length >= 4)
-            .map(p => String(p).trim());
-
-        let isValid = configuredPins.includes(candidatePin);
-        let resolvedUser = isValid ? { role: 'boss', name: userSettings.bossName || 'Titular', username: 'boss' } : null;
-        let activeUsers = [];
-
-        // 1. Validar primero contra los 5 roles activos reales en SQLite (PBKDF2-SHA256)
-        if (dbApi && typeof dbApi.getUsers === 'function') {
-            try {
-                const cryptoNode = require('crypto');
-                const dbUsers = await dbApi.getUsers();
-                activeUsers = (dbUsers || []).filter(u => u.active !== 0);
-                if (!isValid) {
-                    for (const usr of activeUsers) {
-                        if (usr.salt && usr.password_hash) {
-                            const derived = cryptoNode.pbkdf2Sync(
-                                candidatePin,
-                                Buffer.from(usr.salt, 'hex'),
-                                10000,
-                                32,
-                                'sha256'
-                            ).toString('hex');
-                            if (derived === usr.password_hash) {
-                                isValid = true;
-                                resolvedUser = {
-                                    role: usr.role || 'cashier',
-                                    name: usr.name || usr.username || 'Operador',
-                                    username: usr.username || 'operador'
-                                };
-                                break;
-                            }
-                        }
-                    }
-                }
-            } catch (err) {
-                console.warn('[BossAuth] Error validando contra SQLite:', err.message);
-            }
-        }
-
-        // 2. Evaluar si los PINs de prueba (2008+ / 2008-) están permitidos (areTestPinsAllowedBackend)
-        const hasRealManager = configuredPins.length > 0 || activeUsers.some(u => (u.role === 'boss' || u.role === 'admin') && u.salt && u.password_hash);
-        const areTestPinsAllowedBackend = (() => {
-            if (process.env.DISABLE_TEST_PINS === 'true') return false;
-            if (userSettings && userSettings.disableTestPins === true) return false;
-            if (userSettings && userSettings.allowTestPins === true) return true;
-            if (userSettings && userSettings.productionMode === true && hasRealManager) return false;
-            return true;
-        })();
-
-        if (!isValid && areTestPinsAllowedBackend && (candidatePin === '2008+' || candidatePin === '2008')) {
-            isValid = true;
-            resolvedUser = { role: 'boss', name: 'Dueño Pruebas', username: 'boss' };
-        } else if (!isValid && areTestPinsAllowedBackend && candidatePin === '2008-') {
-            isValid = true;
-            resolvedUser = { role: 'cashier', name: 'Cajero Pruebas', username: 'cajero' };
-        }
-
-        if (isValid) {
-            bossAuthFails.delete(ip);
-            const token = require('crypto').randomBytes(24).toString('hex');
-            bossSessions.set(token, Date.now() + BOSS_SESSION_TTL);
-            res.json({
-                success: true,
-                token,
-                role: resolvedUser ? resolvedUser.role : 'boss',
-                name: resolvedUser ? resolvedUser.name : 'Titular',
-                username: resolvedUser ? resolvedUser.username : 'boss'
-            });
-        } else {
-            const count = (fails ? fails.count : 0) + 1;
-            bossAuthFails.set(ip, { count: count >= 5 ? 0 : count, until: count >= 5 ? Date.now() + 5 * 60 * 1000 : 0 });
-            res.json({ success: false });
-        }
-    });
+    // BOSS API: Auth (delegado a src/main/boss-auth.js)
+    serverApp.post('/api/boss/auth', (req, res) => bossAuthController.handleBossAuthRequest(req, res));
 
     // BOSS API: Sales (directo de SQLite)
     serverApp.get('/api/boss/sales', requireBossAuth, async (req, res) => {
