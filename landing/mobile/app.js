@@ -2,7 +2,7 @@
 
 // Compatibility polyfill
 if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {
-    AbortSignal.timeout = function(ms) {
+    AbortSignal.timeout = function (ms) {
         const controller = new AbortController();
         setTimeout(() => controller.abort(), ms);
         return controller.signal;
@@ -37,22 +37,22 @@ try {
     if (cached && cached !== 'undefined' && cached !== 'null') {
         products = JSON.parse(cached) || [];
     }
-} catch(e) {}
+} catch (e) { }
 
 try {
     const cachedCart = localStorage.getItem('pos_mobile_cart');
     if (cachedCart) cart = JSON.parse(cachedCart) || [];
-} catch(e) {}
+} catch (e) { }
 
 try {
     const cachedRate = localStorage.getItem('pos_mobile_rate');
     if (cachedRate) exchangeRate = parseFloat(cachedRate) || 42.50;
-} catch(e) {}
+} catch (e) { }
 
 try {
     const cachedPay = localStorage.getItem('pos_mobile_payment_data');
     if (cachedPay) paymentData = Object.assign(paymentData, JSON.parse(cachedPay));
-} catch(e) {}
+} catch (e) { }
 
 // Banner de Estado
 const statusBanner = document.createElement('div');
@@ -90,7 +90,7 @@ function _resolveMobileStoreSlug() {
             localStorage.setItem('cf_tienda_id', qStore);
             return qStore;
         }
-    } catch (_) {}
+    } catch (_) { }
     const host = (window.location.hostname || '').toLowerCase();
     const parts = host.split('.');
     if (parts.length >= 3 && !/^\d+$/.test(parts[0]) && !['www', 'app', 'cajafresh'].includes(parts[0])) {
@@ -206,11 +206,24 @@ async function initConnection() {
     } else if (products.length > 0) {
         updateStatus('Catálogo Cloud Activo', 'emerald', 2500);
     }
+
+    if (!window.__cfNetListeners) {
+        window.__cfNetListeners = true;
+        window.addEventListener('online', () => {
+            isOffline = false;
+            updateStatus('Conexión restablecida · actualizando catálogo', 'emerald', 2500);
+            loadCatalogFromSupabase(_resolveMobileStoreSlug());
+        });
+        window.addEventListener('offline', () => {
+            isOffline = true;
+            updateStatus('Sin conexión · mostrando catálogo guardado', 'rose');
+        });
+    }
 }
 
 function tryConnect(url) {
     if (connectionLock || typeof window.io !== 'function') return;
-    
+
     const testSocket = io(url, {
         timeout: 5000,
         transports: ['polling', 'websocket'],
@@ -252,7 +265,7 @@ function setupSocketEvents() {
         products = data.products || [];
         if (data.exchangeRate) exchangeRate = parseFloat(data.exchangeRate);
 
-        const brand = data.mobileTitle || data.companyName || 'PUNTO PILA';
+        const brand = data.mobileTitle || data.companyName || 'CAJA FRESH';
         const titleEl = document.getElementById('mobile-header-title');
         if (titleEl) titleEl.textContent = brand;
         document.title = brand;
@@ -323,7 +336,7 @@ function renderCategories() {
     }).join('');
 }
 
-window.selectCategory = function(cat) {
+window.selectCategory = function (cat) {
     currentCategory = cat;
     const catTitle = document.getElementById('category-title');
     if (catTitle) catTitle.textContent = cat === 'Todos' ? 'Todos los Productos' : cat;
@@ -374,7 +387,7 @@ function renderProducts() {
             matchCategory = (p.category || '').toLowerCase() === currentCategory.toLowerCase();
         }
 
-        const matchSearch = !term || 
+        const matchSearch = !term ||
             (p.name && p.name.toLowerCase().includes(term)) ||
             (p.category && p.category.toLowerCase().includes(term)) ||
             (p.barcode && p.barcode.toLowerCase().includes(term)) ||
@@ -393,12 +406,12 @@ function renderProducts() {
                     <i class="fas fa-box-open"></i>
                 </div>
                 <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider mb-1">
-                    ${products.length === 0 ? 'Catálogo Vacío' : 'Sin resultados'}
+                    ${products.length === 0 ? 'Catálogo sincronizándose' : 'Sin resultados'}
                 </h4>
                 <p class="text-xs text-slate-400 max-w-xs mb-3">
-                    ${products.length === 0 
-                        ? 'Crea tus productos en la caja y se mostrarán aquí de inmediato.' 
-                        : (searchTerm ? `No hay coincidencias para "${searchTerm}".` : 'No hay productos en esta sección.')}
+                    ${products.length === 0
+                ? 'Catálogo sincronizándose con la caja principal. Los productos aparecerán aquí en cuanto la caja los publique.'
+                : (searchTerm ? `No hay coincidencias para "${searchTerm}".` : 'No hay productos en esta sección.')}
                 </p>
                 ${searchTerm ? `
                     <button onclick="document.getElementById('clear-search-btn').click()" class="px-3.5 py-1.5 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg text-xs font-semibold">
@@ -420,7 +433,7 @@ function renderProducts() {
 function renderProductCard(p) {
     const priceUSD = parseFloat(p.priceUSD || p.price || 0);
     const priceVES = (p.priceVES && parseFloat(p.priceVES) > 0) ? parseFloat(p.priceVES) : (priceUSD * exchangeRate);
-    
+
     const hasStockField = p.stock !== undefined && p.stock !== null;
     const stock = hasStockField ? parseFloat(p.stock) : 999;
     const isOutOfStock = hasStockField && stock <= 0;
@@ -525,7 +538,7 @@ function renderProductCard(p) {
 // ─────────────────────────────────────────────────────────────
 // MODAL DE SABORES / SUB-PRODUCTOS
 // ─────────────────────────────────────────────────────────────
-window.openFlavorModal = function(id) {
+window.openFlavorModal = function (id) {
     const product = products.find(p => String(p.id) === String(id));
     if (!product || !product.flavors || product.flavors.length === 0) {
         addToCart(id);
@@ -556,7 +569,7 @@ window.openFlavorModal = function(id) {
     }, 10);
 };
 
-window.closeFlavorModal = function() {
+window.closeFlavorModal = function () {
     const modal = document.getElementById('flavor-modal');
     const overlay = document.getElementById('flavor-overlay');
     const content = document.getElementById('flavor-content');
@@ -567,7 +580,7 @@ window.closeFlavorModal = function() {
     setTimeout(() => { modal.classList.add('invisible'); }, 200);
 };
 
-window.selectProductFlavor = function(id, flavor) {
+window.selectProductFlavor = function (id, flavor) {
     closeFlavorModal();
     addToCart(id, flavor);
 };
@@ -575,7 +588,7 @@ window.selectProductFlavor = function(id, flavor) {
 // ─────────────────────────────────────────────────────────────
 // CARRITO & CONTROL DE STOCK
 // ─────────────────────────────────────────────────────────────
-window.addToCart = function(id, flavor = null) {
+window.addToCart = function (id, flavor = null) {
     const product = products.find(p => String(p.id) === String(id));
     if (!product) return;
 
@@ -619,7 +632,7 @@ window.addToCart = function(id, flavor = null) {
     updateCartUI();
 };
 
-window.changeQty = function(id, delta) {
+window.changeQty = function (id, delta) {
     const idx = cart.findIndex(c => String(c.id) === String(id));
     if (idx === -1) return;
 
@@ -690,7 +703,7 @@ function updateCartUI() {
 // ─────────────────────────────────────────────────────────────
 // MODAL DE CESTA
 // ─────────────────────────────────────────────────────────────
-window.openCartModal = function() {
+window.openCartModal = function () {
     renderCartItems();
     const modal = document.getElementById('cart-modal');
     const overlay = document.getElementById('cart-overlay');
@@ -704,7 +717,7 @@ window.openCartModal = function() {
     }, 10);
 };
 
-window.closeCartModal = function() {
+window.closeCartModal = function () {
     const modal = document.getElementById('cart-modal');
     const overlay = document.getElementById('cart-overlay');
     const content = document.getElementById('cart-content');
@@ -807,7 +820,7 @@ function setupPaymentEvents() {
     });
 }
 
-window.calculateCashChange = function() {
+window.calculateCashChange = function () {
     const givenInput = document.getElementById('cash-given-amount');
     const resultBox = document.getElementById('cash-change-result');
     const changeDisplay = document.getElementById('cash-change-amount');
@@ -828,7 +841,7 @@ window.calculateCashChange = function() {
     }
 };
 
-window.openPaymentModal = function() {
+window.openPaymentModal = function () {
     if (cart.length === 0) return;
     closeCartModal();
 
@@ -845,7 +858,7 @@ window.openPaymentModal = function() {
     }, 10);
 };
 
-window.closePaymentModal = function() {
+window.closePaymentModal = function () {
     const modal = document.getElementById('payment-modal');
     const overlay = document.getElementById('payment-overlay');
     const content = document.getElementById('payment-content');
@@ -856,7 +869,7 @@ window.closePaymentModal = function() {
     setTimeout(() => { modal.classList.add('invisible'); }, 200);
 };
 
-window.copyToClipboard = function(text) {
+window.copyToClipboard = function (text) {
     if (!text) return;
     navigator.clipboard.writeText(text).then(() => {
         alert('Copiado: ' + text);
@@ -866,7 +879,7 @@ window.copyToClipboard = function(text) {
 // ─────────────────────────────────────────────────────────────
 // ENVIAR PEDIDO
 // ─────────────────────────────────────────────────────────────
-window.submitOrder = function() {
+window.submitOrder = function () {
     const clientName = (document.getElementById('origin-name')?.value || '').trim();
     if (!clientName) {
         alert('Por favor escribe tu Nombre para registrar la orden.');
@@ -903,7 +916,7 @@ window.submitOrder = function() {
     }
 
     const notes = (document.getElementById('origin-observations')?.value || '').trim();
-    
+
     let ref = '';
     let cashGiven = 0;
     if (selectedPaymentMethod === 'pago_movil') {
@@ -1032,11 +1045,11 @@ window.submitOrder = function() {
     closePaymentModal();
 };
 
-window.sendOrderViaWhatsApp = function() {
+window.sendOrderViaWhatsApp = function () {
     const clientName = (document.getElementById('origin-name')?.value || '').trim() || 'Cliente';
     const clientPhone = (document.getElementById('origin-phone-global')?.value || '').trim();
     const notes = (document.getElementById('origin-observations')?.value || '').trim();
-    
+
     let ref = '';
     let cashGiven = 0;
     if (selectedPaymentMethod === 'pago_movil') ref = (document.getElementById('origin-ref')?.value || '').trim();
@@ -1116,9 +1129,9 @@ async function onScanSuccess(decodedText) {
     }
 }
 
-window.stopScanner = async function() {
+window.stopScanner = async function () {
     if (html5QrCode && html5QrCode.isScanning) {
-        try { await html5QrCode.stop(); html5QrCode.clear(); } catch(e) {}
+        try { await html5QrCode.stop(); html5QrCode.clear(); } catch (e) { }
     }
     const modal = document.getElementById('qr-modal');
     const overlay = document.getElementById('qr-overlay');

@@ -206,6 +206,19 @@ async function initConnection() {
     } else if (products.length > 0) {
         updateStatus('Catálogo Cloud Activo', 'emerald', 2500);
     }
+
+    if (!window.__cfNetListeners) {
+        window.__cfNetListeners = true;
+        window.addEventListener('online', () => {
+            isOffline = false;
+            updateStatus('Conexión restablecida · actualizando catálogo', 'emerald', 2500);
+            loadCatalogFromSupabase(_resolveMobileStoreSlug());
+        });
+        window.addEventListener('offline', () => {
+            isOffline = true;
+            updateStatus('Sin conexión · mostrando catálogo guardado', 'rose');
+        });
+    }
 }
 
 function tryConnect(url) {
@@ -252,7 +265,7 @@ function setupSocketEvents() {
         products = data.products || [];
         if (data.exchangeRate) exchangeRate = parseFloat(data.exchangeRate);
 
-        const brand = data.mobileTitle || data.companyName || 'PUNTO PILA';
+        const brand = data.mobileTitle || data.companyName || 'CAJA FRESH';
         const titleEl = document.getElementById('mobile-header-title');
         if (titleEl) titleEl.textContent = brand;
         document.title = brand;
@@ -393,11 +406,11 @@ function renderProducts() {
                     <i class="fas fa-box-open"></i>
                 </div>
                 <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider mb-1">
-                    ${products.length === 0 ? 'Catálogo Vacío' : 'Sin resultados'}
+                    ${products.length === 0 ? 'Catálogo sincronizándose' : 'Sin resultados'}
                 </h4>
                 <p class="text-xs text-slate-400 max-w-xs mb-3">
                     ${products.length === 0
-                ? 'Crea tus productos en la caja y se mostrarán aquí de inmediato.'
+                ? 'Catálogo sincronizándose con la caja principal. Los productos aparecerán aquí en cuanto la caja los publique.'
                 : (searchTerm ? `No hay coincidencias para "${searchTerm}".` : 'No hay productos en esta sección.')}
                 </p>
                 ${searchTerm ? `
