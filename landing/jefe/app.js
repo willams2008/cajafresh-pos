@@ -377,7 +377,7 @@ window.addStore = async function() {
             name,
             store_type: type,
             status: 'offline',
-            brand_name: businessName || 'Punto Pila POS',
+            brand_name: businessName || 'Caja Fresh POS',
             last_seen: new Date().toISOString()
         };
 
@@ -409,6 +409,10 @@ window.addStore = async function() {
 
 window.deleteStore = async function (storeId, event) {
     if (event) event.stopPropagation();
+    if (window.BossRBAC && !window.BossRBAC.can('stores.manage')) {
+        alert('Tu rol no tiene permiso para eliminar sucursales.');
+        return;
+    }
     const store = allStores.find(s => s.id === storeId);
     const storeName = store ? store.name : storeId;
 
@@ -479,9 +483,9 @@ function renderStores(storesToRender = allStores) {
                         <div style="width:6px; height:6px; border-radius:50%; background:currentColor;"></div>
                         ${isOnline ? 'En Línea' : 'Desconectado'}
                     </div>
-                    <button onclick="deleteStore('${store.id}', event)" title="Eliminar Sucursal" style="background:rgba(239, 68, 68, 0.12); border:none; color:var(--error); padding:5px 8px; border-radius:6px; cursor:pointer; font-size:11px;">
+                    ${(!window.BossRBAC || window.BossRBAC.can('stores.manage')) ? `<button onclick="deleteStore('${store.id}', event)" title="Eliminar Sucursal" style="background:rgba(239, 68, 68, 0.12); border:none; color:var(--error); padding:5px 8px; border-radius:6px; cursor:pointer; font-size:11px;">
                         <i class="fas fa-trash-alt"></i>
-                    </button>
+                    </button>` : ''}
                 </div>
             </div>
             
@@ -1312,7 +1316,7 @@ async function setTab(tab) {
                         </div>
                     </div>
                     <div style="display:flex;gap:8px;">
-                        <button onclick="saveExpense('${currentStoreId}')" style="flex:1;background:var(--error);color:#fff;border:none;border-radius:10px;padding:10px;font-size:13px;font-weight:800;cursor:pointer;">Guardar Gasto</button>
+                        ${(!window.BossRBAC || window.BossRBAC.can('expenses.write')) ? `<button onclick="saveExpense('${currentStoreId}')" style="flex:1;background:var(--error);color:#fff;border:none;border-radius:10px;padding:10px;font-size:13px;font-weight:800;cursor:pointer;">Guardar Gasto</button>` : ''}
                         <button onclick="document.getElementById('expense-form').style.display='none'" style="background:var(--outline);color:var(--text);border:none;border-radius:10px;padding:10px 14px;font-size:13px;font-weight:700;cursor:pointer;">Cancelar</button>
                     </div>
                 </div>
@@ -1707,15 +1711,19 @@ async function loadExpenses(storeId) {
                     <div style="font-size:13px;font-weight:900;color:var(--error);">${fmtUSD(e.amount_usd || 0)}</div>
                     ${e.amount_ves > 0 ? `<div style="font-size:10px;color:var(--text-muted);">Bs ${Number(e.amount_ves).toLocaleString('es-VE', { minimumFractionDigits: 0 })}</div>` : ''}
                 </div>
-                <button onclick="deleteExpense('${e.id}')" style="background:none;border:none;color:#fca5a5;cursor:pointer;font-size:14px;padding:4px;">
+                ${(!window.BossRBAC || window.BossRBAC.can('expenses.write')) ? `<button onclick="deleteExpense('${e.id}')" style="background:none;border:none;color:#fca5a5;cursor:pointer;font-size:14px;padding:4px;">
                     <i class="fas fa-trash-alt"></i>
-                </button>
+                </button>` : ''}
             </div>
         </div>`).join('')}
     `;
 }
 
 async function saveExpense(storeId) {
+    if (window.BossRBAC && !window.BossRBAC.can('expenses.write')) {
+        alert('Tu rol no tiene permiso para registrar gastos.');
+        return;
+    }
     const type = document.getElementById('expense-type')?.value;
     const desc = document.getElementById('expense-desc')?.value.trim();
     const method = document.getElementById('expense-method')?.value;
@@ -1753,6 +1761,10 @@ async function saveExpense(storeId) {
 }
 
 async function deleteExpense(expenseId) {
+    if (window.BossRBAC && !window.BossRBAC.can('expenses.write')) {
+        alert('Tu rol no tiene permiso para eliminar gastos.');
+        return;
+    }
     if (!confirm('¿Eliminar este gasto?')) return;
     try {
         await fetch(`${supabaseUrl}/rest/v1/store_expenses?id=eq.${expenseId}`, {

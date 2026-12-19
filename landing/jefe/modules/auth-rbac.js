@@ -9,7 +9,8 @@
         boss: ['*'],
         admin: [
             'panel.read', 'pos.sell', 'cajas.read', 'inventory.read', 'inventory.write',
-            'inventory.delete', 'performance.read', 'employees.read', 'transfers.manage', 'stores.manage'
+            'inventory.delete', 'performance.read', 'employees.read', 'transfers.manage', 'stores.manage',
+            'expenses.write'
         ],
         almacen: [
             'inventory.read', 'inventory.write', 'transfers.manage'

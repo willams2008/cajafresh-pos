@@ -3,385 +3,323 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Punto Pila POS - La Evolución de tu Negocio</title>
-    
-    <!-- Primary Meta Tags -->
-    <meta name="title" content="Punto Pila POS - Sistema Inteligente de Punto de Venta">
-    <meta name="description" content="Optimiza tu negocio con Punto Pila. Punto de Venta (POS) con sincronización en la nube, detección automática de pagos móviles y control total de inventario.">
-    <meta name="keywords" content="POS, Punto de Venta, Venezuela, Pagos Móviles, Inventario, Negocios, Automatización">
-    <meta name="author" content="Punto Pila Team">
+    <title>Caja Fresh POS — Punto de venta multimoneda para comercios en Venezuela</title>
 
-    <!-- Open Graph / Facebook -->
+    <meta name="title" content="Caja Fresh POS — Punto de venta multimoneda para comercios en Venezuela">
+    <meta name="description" content="Sistema comercial multi-tenant para comercios en Venezuela: multimoneda USD/Bs/EUR, Vigilante automático de Pago Móvil (BDV, Banesco, Mercantil, Provincial y BNC), Esquivar la Cola CF-XXXX, Cierre de Caja Ciego y App Jefe con 5 roles.">
+    <meta name="keywords" content="POS Venezuela, punto de venta, Caja Fresh POS, pago movil automatico, multimoneda USD Bs EUR, cierre de caja ciego, multi-tenant, app jefe">
+    <meta name="author" content="Caja Fresh">
+
     <meta property="og:type" content="website">
-    <meta property="og:url" content="https://puntopila.emprende.ve/">
-    <meta property="og:title" content="Punto Pila POS - Sistema Inteligente">
-    <meta property="og:description" content="El POS que detecta tus pagos móviles automáticamente y sincroniza con la nube. Diseñado para el comercio moderno.">
-    <meta property="og:image" content="https://puntopila.emprende.ve/assets/logo_moderno.png">
+    <meta property="og:title" content="Caja Fresh POS — Punto de venta multimoneda para comercios en Venezuela">
+    <meta property="og:description" content="Controla ventas en USD, Bs y EUR, concilia Pago Móvil automáticamente y supervisa tus sucursales desde App Jefe.">
+    <meta property="og:image" content="/pos-pantalla.png">
 
-    <!-- Twitter -->
     <meta property="twitter:card" content="summary_large_image">
-    <meta property="twitter:url" content="https://puntopila.emprende.ve/">
-    <meta property="twitter:title" content="Punto Pila POS - Sistema Inteligente">
-    <meta property="twitter:description" content="El POS que detecta tus pagos móviles automáticamente y sincroniza con la nube.">
-    <meta property="twitter:image" content="https://puntopila.emprende.ve/assets/logo_moderno.png">
+    <meta property="twitter:title" content="Caja Fresh POS — Punto de venta multimoneda para comercios en Venezuela">
+    <meta property="twitter:description" content="Controla ventas en USD, Bs y EUR, concilia Pago Móvil automáticamente y supervisa tus sucursales desde App Jefe.">
+    <meta property="twitter:image" content="/pos-pantalla.png">
 
-    <!-- JSON-LD Structured Data (AI Agent Friendly) -->
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
-      "name": "Punto Pila POS",
-      "operatingSystem": "Windows 10, Windows 11, Android",
+      "name": "Caja Fresh POS",
       "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Windows, Android, Web",
       "offers": {
         "@type": "Offer",
         "price": "0",
         "priceCurrency": "USD"
       },
       "featureList": [
-        "Detección automática de Pagos Móviles",
-        "Sincronización en la nube (Boss App)",
-        "Control de Inventario y Existencias",
-        "Cierre de caja inteligente",
-        "Generación de reportes PDF y Excel"
+        "Multimoneda USD, Bs y EUR en tiempo real",
+        "Vigilante automático de Pago Móvil (BDV, Banesco, Mercantil, BBVA Provincial y BNC)",
+        "Pedidos Esquivar la Cola con código CF-XXXX",
+        "Cierre de Caja Ciego por turno",
+        "App Jefe con control RBAC de 5 roles",
+        "Arquitectura Multi-Tenant con modo offline"
       ],
-      "description": "Sistema de Punto de Venta inteligente diseñado para optimizar la gestión de comercios medianos y pequeños con automatización de conciliación bancaria.",
-      "softwareVersion": "1.1.5",
-      "author": {
+      "description": "Sistema comercial multi-tenant de punto de venta para comercios en Venezuela con conciliación automática de Pago Móvil y supervisión móvil.",
+      "publisher": {
         "@type": "Organization",
-        "name": "Punto Pila"
+        "name": "Caja Fresh"
       }
     }
     </script>
 
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/vendor/fontawesome.min.css">
+    <script src="/vendor/tailwindcss.js"></script>
+    <script>if(!window.tailwind){document.write('<script src="https://cdn.tailwindcss.com"><\/script>')}</script>
+
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800;900&display=swap');
-        
-        body { 
-            font-family: 'Outfit', sans-serif;
-            background-color: #fafbfc;
-            color: #111827;
-            overflow-x: hidden;
+        :root {
+            --ink: #141413;
+            --paper: #F7F6F2;
+            --cobalt: #1D4ED8;
+            --border: #E2DFD7;
+            --surface: #FFFFFF;
+            --muted: #57564F;
         }
-
-        .gradient-text {
-            background: linear-gradient(135deg, #FF6B6B 0%, #4ECDC4 50%, #45B7D1 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-size: 200% auto;
-            animation: moveGradient 5s linear infinite;
+        html {
+            scroll-behavior: smooth;
         }
-
-        @keyframes moveGradient {
-            0% { background-position: 0% center; }
-            100% { background-position: 200% center; }
+        body {
+            background-color: var(--paper);
+            color: var(--ink);
+            font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+            -webkit-font-smoothing: antialiased;
         }
-
-        .bento-card {
-            border-radius: 32px;
-            padding: 40px;
-            position: relative;
-            overflow: hidden;
-            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.4s ease;
-            box-shadow: 0 10px 30px -10px rgba(0,0,0,0.05);
-            background: white;
-            border: 1px solid rgba(0,0,0,0.03);
-            z-index: 1;
-        }
-
-        .bento-card:hover {
-            transform: translateY(-8px);
-            box-shadow: 0 30px 60px -15px rgba(0,0,0,0.1);
-        }
-
-        .bg-mesh-1 { background: radial-gradient(at 0% 0%, hsla(253,16%,7%,1) 0, transparent 50%), radial-gradient(at 50% 0%, hsla(225,39%,30%,1) 0, transparent 50%), radial-gradient(at 100% 0%, hsla(339,49%,30%,1) 0, transparent 50%); color: white; border: none; }
-        .bg-mesh-2 { background: linear-gradient(135deg, #FF9A9E 0%, #FECFEF 99%, #FECFEF 100%); }
-        .bg-mesh-3 { background: linear-gradient(120deg, #84fab0 0%, #8fd3f4 100%); }
-        
-        .blob-bg {
-            position: absolute;
-            width: 600px;
-            height: 600px;
-            background: linear-gradient(135deg, #FF6B6B 0%, #4ECDC4 100%);
-            border-radius: 50%;
-            filter: blur(80px);
-            opacity: 0.15;
-            z-index: 0;
-            top: -200px;
-            right: -100px;
-            animation: pulse-blob 8s ease-in-out infinite alternate;
-        }
-
-        @keyframes pulse-blob {
-            0% { transform: scale(1) translate(0, 0); }
-            100% { transform: scale(1.1) translate(-20px, 40px); }
-        }
-
-        .float-animation {
-            animation: float 6s ease-in-out infinite;
-        }
-
-        @keyframes float {
-            0% { transform: translateY(0px) rotate(0deg); }
-            50% { transform: translateY(-20px) rotate(2deg); }
-            100% { transform: translateY(0px) rotate(0deg); }
-        }
-
-        .btn-modern {
-            padding: 18px 36px;
-            border-radius: 100px;
-            font-weight: 800;
-            font-size: 1.1rem;
-            display: inline-flex;
-            align-items: center;
-            gap: 12px;
-            transition: all 0.3s ease;
-        }
-        
-        .btn-primary {
-            background-color: #111827;
-            color: white;
-            box-shadow: 0 10px 20px rgba(17, 24, 39, 0.2);
-        }
-        
-        .btn-primary:hover {
-            transform: scale(1.05);
-            box-shadow: 0 15px 30px rgba(17, 24, 39, 0.3);
-        }
-
-        .mockup-container {
-            border-radius: 40px;
-            overflow: hidden;
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
-            border: 8px solid white;
+        h1, h2, h3, .font-editorial {
+            font-family: 'Source Serif 4', Georgia, serif;
         }
     </style>
 </head>
-<body class="relative">
+<body class="bg-[#F7F6F2] text-[#141413]">
 
-    <header>
-    <!-- Floating Navbar -->
-    <nav class="fixed top-4 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-5xl z-50 transition-all duration-300 bg-white/80 backdrop-blur-2xl border border-gray-200/50 shadow-xl shadow-gray-200/40 rounded-full">
-        <div class="px-6 h-16 flex items-center justify-between">
-            <!-- Logo -->
-            <div class="flex items-center gap-3">
-                <div class="w-9 h-9 bg-gradient-to-br from-[#FF6B6B] to-[#4ECDC4] rounded-xl flex items-center justify-center text-white shadow-md transform -rotate-6 group-hover:rotate-0 transition-transform">
-                    <i class="fas fa-layer-group text-sm"></i>
-                </div>
-                <span class="text-xl font-black tracking-tight text-gray-900">Punto Pila</span>
-            </div>
-
-            <!-- Navegación Central (Desktop) -->
-            <div class="hidden md:flex items-center gap-8">
-                <a href="#features" class="text-sm font-bold text-gray-400 hover:text-gray-900 transition-colors">El Sistema</a>
-                <a href="#plans" class="text-sm font-bold text-gray-400 hover:text-gray-900 transition-colors">Licencia VIP</a>
-                <a href="/descargar" class="text-sm font-bold text-gray-400 hover:text-gray-900 transition-colors flex items-center gap-2">
-                    <i class="fab fa-android"></i> Descargar App
-                </a>
-                <a href="/conectar" class="text-sm font-bold text-indigo-500 hover:text-indigo-600 transition-colors flex items-center gap-2">
-                    <i class="fas fa-mobile-screen"></i> Conectar Caja
-                </a>
-            </div>
-
-            <!-- Botón CTA -->
-            <a href="https://wa.me/584123633283?text=Hola,%20estoy%20interesado%20en%20Punto%20Pila%20POS" class="bg-gray-900 hover:bg-black text-white px-5 py-2.5 rounded-full font-bold text-xs uppercase tracking-wide transition-all hover:scale-105 shadow-md flex items-center gap-2 group">
-                Consultar <i class="fab fa-whatsapp text-emerald-400 group-hover:scale-125 transition-transform"></i>
+    <!-- Navegación -->
+    <header class="sticky top-0 z-40 bg-[#F7F6F2] border-b border-[#E2DFD7]">
+        <nav class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+            <a href="/" class="flex items-center gap-3 text-[#141413] no-underline">
+                <span class="w-8 h-8 rounded-[4px] bg-[#141413] text-[#F7F6F2] flex items-center justify-center text-sm">
+                    <i class="fas fa-cash-register"></i>
+                </span>
+                <span class="font-editorial font-bold text-lg tracking-tight">Caja Fresh POS</span>
             </a>
-        </div>
-    </nav>
+
+            <div class="hidden md:flex items-center gap-6 text-sm font-semibold text-[#57564F]">
+                <a href="#sistema" class="hover:text-[#141413] transition-colors">El Sistema</a>
+                <a href="#planes" class="hover:text-[#141413] transition-colors">Planes</a>
+                <a href="/descargar" class="hover:text-[#141413] transition-colors">Descargar</a>
+                <a href="/conectar" class="hover:text-[#141413] transition-colors">Conectar</a>
+                <a href="/jefe/" class="text-[#1D4ED8] hover:text-[#141413] transition-colors">App Jefe</a>
+            </div>
+
+            <a href="https://wa.me/584123633283?text=Hola,%20estoy%20interesado%20en%20Caja%20Fresh%20POS" target="_blank" rel="noopener noreferrer"
+               class="inline-flex items-center gap-2 px-4 py-2 rounded-[4px] bg-[#141413] text-[#F7F6F2] text-sm font-semibold hover:bg-[#1D4ED8] transition-colors">
+                <i class="fab fa-whatsapp"></i>
+                <span>Consultar</span>
+            </a>
+        </nav>
     </header>
 
     <main>
-    <!-- Hero Section -->
-    <section class="relative pt-40 pb-20 px-6 min-h-[90vh] flex items-center">
-        <div class="blob-bg"></div>
-        <div class="blob-bg" style="background: #a18cd1; left: -200px; top: 100px; animation-delay: 2s;"></div>
-
-        <div class="relative z-10 max-w-7xl mx-auto w-full grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
-            
-            <div data-aos="fade-right" data-aos-duration="1000" class="text-left">
-                <span class="inline-block py-1.5 px-4 rounded-full bg-blue-50 text-blue-600 font-bold text-xs tracking-widest mb-6 border border-blue-100 shadow-sm uppercase">Nuevo Sistema 2026</span>
-                <h1 class="text-5xl lg:text-7xl font-black mb-6 leading-[1.1] tracking-tight text-gray-900">
-                    Vender nunca fue <br>
-                    <span class="gradient-text">tan fácil y hermoso.</span>
-                </h1>
-                <p class="text-lg lg:text-xl text-gray-500 mb-10 max-w-md font-medium leading-relaxed">
-                    Olvídate de los sistemas aburridos. Punto Pila POS está diseñado para sorprender, organizar tus ventas en tu PC y llevar el control a tu teléfono celular.
-                </p>
-                <div class="flex flex-col sm:flex-row gap-4">
-                    <a href="#plans" class="btn-modern btn-primary text-center">
-                        Ver Licencia <i class="fas fa-arrow-right"></i>
-                    </a>
-                    <a href="/conectar" class="btn-modern bg-white text-gray-900 shadow-md border border-gray-100 hover:border-gray-200 hover:-translate-y-1 text-center justify-center">
-                        <i class="fas fa-link text-indigo-500 text-xl"></i> Conectar App
-                    </a>
-                </div>
-            </div>
-
-            <div data-aos="fade-left" data-aos-duration="1200" class="relative hidden py-10 md:block perspective" style="perspective: 1500px;">
-                <div class="transform -rotate-y-12 rotate-x-6 hover:rotate-0 transition-transform duration-700 ease-out shadow-[0_30px_60px_-15px_rgba(0,0,0,0.3)] rounded-2xl border-8 border-white bg-white overflow-hidden">
-                    <div class="w-full h-8 bg-gray-100 border-b border-gray-200 flex items-center px-4 gap-2">
-                        <div class="w-3 h-3 rounded-full bg-red-400"></div>
-                        <div class="w-3 h-3 rounded-full bg-yellow-400"></div>
-                        <div class="w-3 h-3 rounded-full bg-green-400"></div>
-                    </div>
-                    <video src="pos-demo.mp4" autoplay loop muted playsinline class="w-full object-cover min-h-[300px] bg-gray-50 text-center"></video>
-                </div>
-                
-                <div class="absolute -bottom-4 -left-8 bg-white p-4 rounded-2xl shadow-xl border border-gray-100 flex items-center gap-3 animate-bounce" style="animation-duration: 3s;">
-                    <div class="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center text-green-600">
-                        <i class="fas fa-check-circle"></i>
-                    </div>
-                    <div>
-                        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Caja y Ventas</p>
-                        <p class="font-black text-gray-900">Súper rápida ⚡</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Features -->
-    <section id="features" class="py-20 px-6 bg-white relative z-10 border-t border-gray-100 mt-10">
-        <div class="max-w-7xl mx-auto">
-            <div class="text-center mb-16" data-aos="fade-up">
-                <h2 class="text-4xl md:text-5xl font-black mb-4 text-gray-900">Todo tu negocio en sintonía.</h2>
-                <p class="text-lg text-gray-500 font-medium">Funciones diseñadas para que ganes velocidad y te veas profesional.</p>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 md:grid-rows-2 gap-6">
-                <div class="bento-card md:col-span-2 flex flex-col md:flex-row items-center gap-8 bg-mesh-2" data-aos="fade-up" data-aos-delay="100">
-                    <div class="flex-1 text-left relative z-10">
-                        <div class="w-14 h-14 bg-white/50 backdrop-blur-sm shadow-sm rounded-2xl flex items-center justify-center text-pink-600 text-2xl mb-6">
-                            <i class="fas fa-mobile-alt"></i>
-                        </div>
-                        <h3 class="text-3xl font-black text-gray-900 mb-4">App Móvil PWA</h3>
-                        <p class="text-gray-800 font-medium text-lg leading-relaxed mb-6">Tus clientes interactúan con tu menú en tiempo real. La app se actualiza automáticamente y no requiere descargas pesadas desde tiendas.</p>
-                    </div>
-                    <div class="flex-1 w-full flex justify-center float-animation relative">
-                        <div class="absolute inset-0 bg-pink-400 blur-2xl opacity-20 rounded-full scale-150"></div>
-                        <div class="w-56 bg-gray-900 rounded-[2.5rem] p-2 shadow-2xl relative z-10 border-[6px] border-gray-800">
-                             <div class="w-1/2 h-4 bg-gray-800 rounded-b-xl mx-auto absolute top-0 left-1/4 z-20"></div>
-                             <video src="movil-demo.mp4" autoplay loop muted playsinline class="w-full rounded-[2rem] min-h-[300px] object-cover bg-white"></video>
-                        </div>
+        <!-- Hero -->
+        <section class="max-w-6xl mx-auto px-6 py-16 md:py-24 border-b border-[#E2DFD7]">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+                <div class="lg:col-span-6">
+                    <p class="inline-block text-xs font-bold uppercase tracking-[0.14em] text-[#1D4ED8] border border-[#1D4ED8] rounded-[4px] px-3 py-1 mb-6">
+                        Comercios en Venezuela · Multi-Tenant
+                    </p>
+                    <h1 class="font-editorial text-4xl md:text-6xl font-bold leading-[1.08] tracking-tight text-[#141413] mb-6">
+                        Punto de venta serio para operar en USD, Bs y EUR.
+                    </h1>
+                    <p class="text-base md:text-lg text-[#57564F] leading-relaxed mb-8 max-w-xl">
+                        Caja Fresh POS unifica caja de escritorio, conciliación automática de Pago Móvil,
+                        pedidos para retirar sin fila y control remoto por sucursal en un solo sistema comercial.
+                    </p>
+                    <div class="flex flex-wrap gap-3">
+                        <a href="#planes" class="px-6 py-3 rounded-[4px] bg-[#1D4ED8] text-white text-sm font-semibold hover:bg-[#141413] transition-colors">
+                            Ver licencia anual
+                        </a>
+                        <a href="/descargar" class="px-6 py-3 rounded-[4px] bg-white border border-[#141413] text-[#141413] text-sm font-semibold hover:bg-[#141413] hover:text-[#F7F6F2] transition-colors">
+                            Descargar sistema
+                        </a>
                     </div>
                 </div>
 
-                <div class="bento-card flex flex-col justify-between" style="background-color: #E8F5E9;" data-aos="fade-left" data-aos-delay="200">
-                    <div>
-                        <div class="w-12 h-12 bg-green-500 rounded-xl flex items-center justify-center text-white text-xl mb-6 shadow-lg shadow-green-500/30">
-                            <i class="fab fa-whatsapp"></i>
-                        </div>
-                        <h3 class="text-2xl font-black text-green-900 mb-3">Tu Bot de Reportes</h3>
-                        <p class="text-green-800/80 font-medium leading-relaxed">
-                            Apenas cierres caja, te llega un mensaje de WhatsApp con el total vendido, cantidad de facturas y cuadre Z. 
-                        </p>
+                <div class="lg:col-span-6">
+                    <div class="bg-white border border-[#E2DFD7] rounded-[6px] p-2">
+                        <img src="/pos-pantalla.png" alt="Interfaz de escritorio de Caja Fresh POS" class="w-full h-auto rounded-[4px] border border-[#E2DFD7]">
                     </div>
-                    <div class="mt-8 bg-white/60 backdrop-blur-sm p-4 rounded-2xl border border-green-500/20 text-sm font-semibold text-green-900 flex items-center gap-3">
-                        <i class="fas fa-check-double text-green-500"></i> "Corte diario recibido $450"
-                    </div>
-                </div>
-
-                <div class="bento-card" style="background-color: #F3F4F6;" data-aos="fade-right" data-aos-delay="300">
-                    <div class="w-12 h-12 bg-gray-900 rounded-xl flex items-center justify-center text-white text-xl mb-6">
-                        <i class="fas fa-box-open"></i>
-                    </div>
-                    <h3 class="text-2xl font-black text-gray-900 mb-3">Stock Inteligente</h3>
-                    <p class="text-gray-600 font-medium leading-relaxed mb-4">
-                        Descuenta productos de inmediato. Sincronización instantánea entre la caja principal y las tablets o celulares de tus meseros/vendedores.
+                    <p class="mt-3 text-xs text-[#57564F] flex items-center justify-between">
+                        <span>Vista de caja de escritorio · Multimoneda en tiempo real</span>
+                        <span class="font-semibold text-[#141413]">Windows · Web · Android</span>
                     </p>
                 </div>
+            </div>
+        </section>
 
-                <div class="bento-card md:col-span-2 bg-mesh-1 overflow-hidden" data-aos="fade-up" data-aos-delay="400">
-                    <div class="relative z-10 w-full md:w-1/2">
-                        <div class="w-12 h-12 bg-white/10 backdrop-blur-md rounded-xl flex items-center justify-center text-white text-xl mb-6 border border-white/20">
-                            <i class="fas fa-paint-roller text-[#4ECDC4]"></i>
-                        </div>
-                        <h3 class="text-3xl font-black text-white mb-4">Marca Blanca Local</h3>
-                        <p class="text-gray-300 font-medium text-lg leading-relaxed">
-                            Personaliza el sistema para que lleve el nombre y los colores de TU empresa. No te conformes con plantillas aburridas, dales un toque "glass" a tus fondos.
-                        </p>
+        <!-- 6 Funciones principales -->
+        <section id="sistema" class="max-w-6xl mx-auto px-6 py-16 md:py-24 border-b border-[#E2DFD7]">
+            <div class="max-w-2xl mb-12">
+                <p class="text-xs font-bold uppercase tracking-[0.14em] text-[#1D4ED8] mb-3">El Sistema</p>
+                <h2 class="font-editorial text-3xl md:text-5xl font-bold tracking-tight text-[#141413] mb-4">
+                    Diseñado para la operación diaria real.
+                </h2>
+                <p class="text-[#57564F] text-base md:text-lg leading-relaxed">
+                    Sin pantallas recargadas ni funciones de relleno: cada módulo resuelve un problema concreto de caja, inventario y supervisión.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <article class="bg-white border border-[#E2DFD7] rounded-[6px] p-6">
+                    <div class="w-10 h-10 rounded-[4px] border border-[#E2DFD7] bg-[#F7F6F2] text-[#1D4ED8] flex items-center justify-center mb-5">
+                        <i class="fas fa-coins"></i>
                     </div>
-                    <i class="fas fa-layer-group absolute -right-10 -bottom-10 text-[15rem] text-white/5 transform -rotate-12 group-hover:rotate-0 transition-transform duration-1000"></i>
+                    <h3 class="font-editorial text-xl font-bold mb-2">Multimoneda USD / Bs / EUR</h3>
+                    <p class="text-sm text-[#57564F] leading-relaxed">
+                        Conversión en vivo entre dólar, bolívar y euro en ventas, catálogo e inventario, con pagos mixtos y cálculo exacto de vuelto.
+                    </p>
+                </article>
+
+                <article class="bg-white border border-[#E2DFD7] rounded-[6px] p-6">
+                    <div class="w-10 h-10 rounded-[4px] border border-[#E2DFD7] bg-[#F7F6F2] text-[#1D4ED8] flex items-center justify-center mb-5">
+                        <i class="fas fa-shield-halved"></i>
+                    </div>
+                    <h3 class="font-editorial text-xl font-bold mb-2">Vigilante de Pago Móvil</h3>
+                    <p class="text-sm text-[#57564F] leading-relaxed">
+                        Concilia automáticamente notificaciones de BDV, Banesco, Mercantil, BBVA Provincial y BNC preservando ceros iniciales en cada referencia.
+                    </p>
+                </article>
+
+                <article class="bg-white border border-[#E2DFD7] rounded-[6px] p-6">
+                    <div class="w-10 h-10 rounded-[4px] border border-[#E2DFD7] bg-[#F7F6F2] text-[#1D4ED8] flex items-center justify-center mb-5">
+                        <i class="fas fa-ticket"></i>
+                    </div>
+                    <h3 class="font-editorial text-xl font-bold mb-2">Esquivar la Cola (CF-XXXX)</h3>
+                    <p class="text-sm text-[#57564F] leading-relaxed">
+                        El cliente ordena y paga desde su teléfono; al confirmarse el pago, el sistema emite su código de retiro <strong class="text-[#141413]">CF-XXXX</strong>.
+                    </p>
+                </article>
+
+                <article class="bg-white border border-[#E2DFD7] rounded-[6px] p-6">
+                    <div class="w-10 h-10 rounded-[4px] border border-[#E2DFD7] bg-[#F7F6F2] text-[#1D4ED8] flex items-center justify-center mb-5">
+                        <i class="fas fa-lock"></i>
+                    </div>
+                    <h3 class="font-editorial text-xl font-bold mb-2">Cierre de Caja Ciego</h3>
+                    <p class="text-sm text-[#57564F] leading-relaxed">
+                        El cajero declara el efectivo y los medios contados sin ver los montos esperados, reduciendo errores y descuadres al final del turno.
+                    </p>
+                </article>
+
+                <article class="bg-white border border-[#E2DFD7] rounded-[6px] p-6">
+                    <div class="w-10 h-10 rounded-[4px] border border-[#E2DFD7] bg-[#F7F6F2] text-[#1D4ED8] flex items-center justify-center mb-5">
+                        <i class="fas fa-user-shield"></i>
+                    </div>
+                    <h3 class="font-editorial text-xl font-bold mb-2">App Jefe con 5 roles</h3>
+                    <p class="text-sm text-[#57564F] leading-relaxed">
+                        Supervisión en tiempo real con permisos estrictos para Dueño, Encargado, Almacén, Auditor de solo lectura y Cajero.
+                    </p>
+                </article>
+
+                <article class="bg-white border border-[#E2DFD7] rounded-[6px] p-6">
+                    <div class="w-10 h-10 rounded-[4px] border border-[#E2DFD7] bg-[#F7F6F2] text-[#1D4ED8] flex items-center justify-center mb-5">
+                        <i class="fas fa-store"></i>
+                    </div>
+                    <h3 class="font-editorial text-xl font-bold mb-2">Multi-Tenant y modo offline</h3>
+                    <p class="text-sm text-[#57564F] leading-relaxed">
+                        Administra varias sucursales con datos aislados por negocio y continúa vendiendo aun cuando falle la conexión a internet.
+                    </p>
+                </article>
+            </div>
+        </section>
+
+        <!-- App Móvil -->
+        <section class="max-w-6xl mx-auto px-6 py-16 md:py-24 border-b border-[#E2DFD7]">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+                <div class="lg:col-span-5">
+                    <div class="bg-white border border-[#E2DFD7] rounded-[6px] p-2 max-w-sm mx-auto lg:mx-0">
+                        <img src="/movil-pantalla.png" alt="Catálogo móvil de Caja Fresh POS" class="w-full h-auto rounded-[4px] border border-[#E2DFD7]">
+                    </div>
+                </div>
+                <div class="lg:col-span-7">
+                    <p class="text-xs font-bold uppercase tracking-[0.14em] text-[#1D4ED8] mb-3">Operación Móvil</p>
+                    <h2 class="font-editorial text-3xl md:text-5xl font-bold tracking-tight text-[#141413] mb-4">
+                        Tu catálogo en el bolsillo del cliente y tu negocio en el tuyo.
+                    </h2>
+                    <p class="text-[#57564F] text-base md:text-lg leading-relaxed mb-8 max-w-xl">
+                        Comparte el catálogo sincronizado con la caja principal desde <code class="text-[#141413] font-semibold">/mobile/</code> y revisa ventas, cajas, gastos e inventario por sucursal desde <code class="text-[#141413] font-semibold">/jefe/</code>.
+                    </p>
+                    <div class="flex flex-wrap gap-3">
+                        <a href="/mobile/" class="px-5 py-3 rounded-[4px] bg-[#141413] text-[#F7F6F2] text-sm font-semibold hover:bg-[#1D4ED8] transition-colors">
+                            Abrir catálogo móvil
+                        </a>
+                        <a href="/jefe/" class="px-5 py-3 rounded-[4px] bg-white border border-[#E2DFD7] text-[#141413] text-sm font-semibold hover:border-[#141413] transition-colors">
+                            Ir a App Jefe
+                        </a>
+                    </div>
                 </div>
             </div>
-        </div>
-    </section>
+        </section>
 
-    <!-- Pricing -->
-    <section id="plans" class="py-32 px-6 background-color: #fafbfc relative z-10 overflow-hidden">
-        <div class="max-w-4xl mx-auto text-center" data-aos="zoom-in" data-aos-duration="800">
-            <h2 class="text-4xl md:text-5xl font-black mb-6">Un Plan. Todo Incluido.</h2>
-            <p class="text-xl text-gray-500 font-medium mb-12">Olvida los pagos mensuales escondidos. Lleva tu negocio al éxito hoy.</p>
-            
-            <div class="bg-white rounded-[40px] p-10 md:p-16 shadow-[0_0_80px_rgba(0,0,0,0.08)] border border-gray-100 relative transform transition-transform hover:scale-[1.02] duration-500">
-                <div class="absolute top-0 right-0 w-32 h-32 bg-yellow-400 rounded-bl-[100px] flex items-center justify-center -mr-2 -mt-2 shadow-lg z-20">
-                    <span class="text-yellow-900 font-black text-lg transform rotate-12">¡ESTRELLA!</span>
-                </div>
-
-                <h3 class="text-3xl font-black mb-2 text-gray-900">Licencia Anual</h3>
-                <p class="text-gray-500 font-semibold mb-8 uppercase tracking-widest text-sm">Pago único por 12 meses</p>
-                
-                <div class="text-7xl font-black text-gray-900 mb-10">
-                    <span class="text-4xl align-top text-gray-400">$</span>CONSULTA
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-left mb-12 max-w-2xl mx-auto">
-                    <div class="flex items-center gap-3 p-4 bg-gray-50 rounded-2xl font-semibold text-gray-700">
-                        <i class="fas fa-check-circle text-blue-500 text-xl"></i> PWA Integrada (Móvil)
-                    </div>
-                    <div class="flex items-center gap-3 p-4 bg-gray-50 rounded-2xl font-semibold text-gray-700">
-                        <i class="fas fa-check-circle text-blue-500 text-xl"></i> Bot de Reportes WhatsApp
-                    </div>
-                    <div class="flex items-center gap-3 p-4 bg-gray-50 rounded-2xl font-semibold text-gray-700">
-                        <i class="fas fa-check-circle text-blue-500 text-xl"></i> Licencia de escritorio
-                    </div>
-                    <div class="flex items-center gap-3 p-4 bg-gray-50 rounded-2xl font-semibold text-gray-700">
-                        <i class="fas fa-check-circle text-blue-500 text-xl"></i> Actualizaciones VIP
-                    </div>
-                </div>
-
-                <a href="https://wa.me/584123633283?text=Hola,%20quiero%20adquirir%20la%20Licencia%20Anual%20de%20Punto%20Pila%20POS" target="_blank" class="btn-modern w-full md:w-auto bg-gray-900 text-white hover:bg-black text-xl px-16 py-6 shadow-2xl hover:-translate-y-2">
-                    Comprar Licencia Ahora <i class="fab fa-whatsapp ml-2 text-emerald-400"></i>
-                </a>
+        <!-- Planes -->
+        <section id="planes" class="max-w-4xl mx-auto px-6 py-16 md:py-24">
+            <div class="text-center mb-12">
+                <p class="text-xs font-bold uppercase tracking-[0.14em] text-[#1D4ED8] mb-3">Licencia</p>
+                <h2 class="font-editorial text-3xl md:text-5xl font-bold tracking-tight text-[#141413] mb-4">
+                    Un Plan. Todo Incluido.
+                </h2>
+                <p class="text-[#57564F] text-base md:text-lg">
+                    Olvida los pagos mensuales escondidos. Lleva tu negocio al siguiente nivel hoy.
+                </p>
             </div>
-        </div>
-    </section>
+
+            <div class="bg-white border border-[#141413] rounded-[6px] p-8 md:p-12">
+                <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-6 pb-8 border-b border-[#E2DFD7]">
+                    <div>
+                        <span class="inline-block text-xs font-bold uppercase tracking-[0.14em] text-[#1D4ED8] mb-2">Pago único por 12 meses</span>
+                        <h3 class="font-editorial text-3xl font-bold text-[#141413]">Licencia Anual</h3>
+                    </div>
+                    <div class="text-5xl md:text-6xl font-extrabold tracking-tight text-[#141413]">
+                        <span class="text-2xl align-top text-[#57564F]">$</span>CONSULTA
+                    </div>
+                </div>
+
+                <ul class="grid grid-cols-1 md:grid-cols-2 gap-4 py-8 text-sm font-semibold text-[#141413]">
+                    <li class="flex items-center gap-3 p-4 bg-[#F7F6F2] border border-[#E2DFD7] rounded-[4px]">
+                        <i class="fas fa-check text-[#1D4ED8]"></i>
+                        <span>PWA Integrada (Móvil)</span>
+                    </li>
+                    <li class="flex items-center gap-3 p-4 bg-[#F7F6F2] border border-[#E2DFD7] rounded-[4px]">
+                        <i class="fas fa-check text-[#1D4ED8]"></i>
+                        <span>Bot de Reportes WhatsApp</span>
+                    </li>
+                    <li class="flex items-center gap-3 p-4 bg-[#F7F6F2] border border-[#E2DFD7] rounded-[4px]">
+                        <i class="fas fa-check text-[#1D4ED8]"></i>
+                        <span>Licencia de escritorio</span>
+                    </li>
+                    <li class="flex items-center gap-3 p-4 bg-[#F7F6F2] border border-[#E2DFD7] rounded-[4px]">
+                        <i class="fas fa-check text-[#1D4ED8]"></i>
+                        <span>Actualizaciones VIP</span>
+                    </li>
+                </ul>
+
+                <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
+                    <p class="text-xs text-[#57564F]">Atención directa para activar tu tienda y configurar tus bancos.</p>
+                    <a href="https://wa.me/584123633283?text=Hola,%20quiero%20adquirir%20la%20Licencia%20Anual%20de%20Caja%20Fresh%20POS" target="_blank" rel="noopener noreferrer"
+                       class="w-full sm:w-auto text-center px-8 py-3.5 rounded-[4px] bg-[#141413] text-[#F7F6F2] text-sm font-semibold hover:bg-[#1D4ED8] transition-colors">
+                        Comprar Licencia Ahora <i class="fab fa-whatsapp ml-2"></i>
+                    </a>
+                </div>
+            </div>
+        </section>
     </main>
 
     <!-- Footer -->
-    <footer class="bg-gray-900 text-white py-16 px-6 rounded-t-[3rem] mt-20 max-w-7xl mx-auto">
-        <div class="flex flex-col md:flex-row justify-between items-center gap-8">
-            <div class="text-center md:text-left">
-                <span class="text-3xl font-black tracking-tight text-white mb-2 block">Punto Pila POS</span>
-                <span class="text-gray-400 font-medium">Llevando negocios al siguiente nivel.</span>
+    <footer class="bg-[#141413] text-[#F7F6F2] border-t border-[#141413]">
+        <div class="max-w-6xl mx-auto px-6 py-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div>
+                <p class="font-editorial text-2xl font-bold tracking-tight">Caja Fresh POS</p>
+                <p class="text-sm text-[#C7C5BC] mt-1">Sistema comercial multimoneda para comercios en Venezuela.</p>
             </div>
-            
-            <div class="flex gap-6">
-                <a href="#" class="w-12 h-12 bg-gray-800 rounded-full flex items-center justify-center hover:bg-white hover:text-gray-900 transition-colors text-xl">
-                    <i class="fab fa-instagram"></i>
-                </a>
-                <a href="#" class="w-12 h-12 bg-gray-800 rounded-full flex items-center justify-center hover:bg-white hover:text-gray-900 transition-colors text-xl">
-                    <i class="fab fa-facebook-f"></i>
-                </a>
-                <a href="#" class="w-12 h-12 bg-gray-800 rounded-full flex items-center justify-center hover:bg-white hover:text-gray-900 transition-colors text-xl">
-                    <i class="fab fa-whatsapp"></i>
-                </a>
+            <div class="flex flex-wrap items-center gap-6 text-sm text-[#C7C5BC]">
+                <a href="/descargar" class="hover:text-white transition-colors">Descargar</a>
+                <a href="/conectar" class="hover:text-white transition-colors">Conectar</a>
+                <a href="/mobile/" class="hover:text-white transition-colors">Catálogo Móvil</a>
+                <a href="/jefe/" class="hover:text-white transition-colors">App Jefe</a>
+            </div>
+        </div>
+        <div class="border-t border-[#2A2A27]">
+            <div class="max-w-6xl mx-auto px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#9E9C93]">
+                <span>Caja Fresh POS &copy; 2026</span>
+                <span>Todos los derechos reservados</span>
             </div>
         </div>
     </footer>
 
-    <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
-    <script>
-        AOS.init({
-            duration: 800,
-            once: true,
-            offset: 50,
-            easing: 'ease-out-cubic'
-        });
-    </script>
 </body>
 </html>

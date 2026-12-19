@@ -1,6 +1,6 @@
 {
-    "name": "Punto Pila POS",
-    "short_name": "Punto Pila",
+    "name": "Caja Fresh POS",
+    "short_name": "Caja Fresh",
     "description": "Sistema Inteligente de Punto de Venta y Gestión Comercial",
     "start_url": "./",
     "scope": "./",
