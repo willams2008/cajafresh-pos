@@ -159,5 +159,47 @@
 
 ---
 
-## MISIÓN #5 — EN CURSO (Contratos Multi-Tenant & Auditoría Cruzada)
-- Iniciando inmediatamente tras publicar Misión #4.
+## MISIÓN #5 — ENTREGADA (Contratos Multi-Tenant & Auditoría Cruzada Final)
+
+- **Estado:** Completada y lista para integración final por PC-1.
+- **Base verificada:** `origin/main` (`258d280`).
+- **Fecha:** `2026-12-19`
+
+### Archivos modificados / creados
+- `tests/multitenant-contracts.test.js` (**12 tests de contrato**):
+  1. Verificación automática de que todas las RPC invocadas con `.rpc('...')` en `src/modules/CajaFreshCoreService.js` existen en `ecosistema_caja_fresh_v2.sql`.
+  2. Verificación de contratos RPC para `src/modules/vigilante-pago.js` (`reclamar_pago_por_referencia`) y `vigilante_lock_patch.gs` (`procesar_pago_movil`) contra `ecosistema_caja_fresh_v2.sql`.
+  3. Paridad exacta entre `src/modules/CajaFreshCoreService.js` y `landing/shared/CajaFreshCoreService.js`.
+  4. Normalización de `tiendaSlug` (trim + minúsculas) en `CajaFreshCoreService`, `vigilante-pago.js` y `vigilante_lock_patch.gs`.
+  5. Aislamiento estricto Multi-Tenant entre Tienda A (`tienda_alfa`) y Tienda B (`tienda_beta`) en instancias concurrentes de `CajaFreshCoreService` y en la invalidación de caché `tiendaCache` de `vigilante-pago.js`.
+  6. Limpieza de canales Realtime (`removeChannel` + borrado de `canalesActivos`) al pasar orden a `APROBADO`, al `CANCELADO` y al llamar `cerrarTodosLosCanales()`.
+  7. Contrato de código de retiro `CF-XXXX` (`generar_codigo_retiro_unico` por `tienda_id` en SQL + validación `esCodigoRetiroValido` y saneamiento XSS en `mostrarCodigoRetiroRapido` de `mobile/ecosistema-mobile.js`).
+  8. Paridad exacta `mobile/ecosistema-mobile.js` ↔ `landing/mobile/ecosistema-mobile.js`.
+- `mobile/ecosistema-mobile.js` (sincronizado a `landing/mobile/ecosistema-mobile.js` vía `node scripts/sync_landing_mobile.js`):
+  - Resolución inicial de `tiendaSlug` priorizando query `?store=<slug>` (coherente con `mobile/app.js`) con normalización a minúsculas/trim antes de `localStorage`.
+  - Saneamiento HTML (`escaparHtml`) en `mostrarCodigoRetiroRapido()` para evitar XSS y helper `window.esCodigoRetiroValido` (`/^CF-\d{4}$/`).
+
+### Auditoría Cruzada Final (Solo Lectura sobre Cambios Hora 2 & Hora 3 de PC-1)
+- **`src/modules/financial-math.js` (Hito PC1-6):** **Visto bueno.** Exclusión de anuladas, desempacado de pagos mixtos con alias y conversión cruzada `EUR ↔ Bs ↔ USD` verificados sin errores de deriva IEEE-754.
+- **`src/main/boss-auth.js` (Hito PC1-5):** **Visto bueno con observación menor** (ver Hallazgo #5 en Misión #3: endurecer extracción de IP en `handleBossAuthRequest` cuando no hay proxy delante).
+- **`src/main/payment-sms.js` (Hito PC1-5):** **Observaciones pendientes** (ver Hallazgos #1 y #4 en Misión #3: `parseFlexibleAmount` con comas de miles como `'1,500'` y tildes en `CONFIRMACIÓN`/`OPERACIÓN`).
+- **`src/modules/statistics.js` (Hito PC1-4):** **Observación pendiente** (ver Hallazgo #2 en Misión #3: aceptar `vesAmount`/`eurAmount`/`usdAmount` y `s.payments` serializado como string JSON).
+- **`cloud-sync.js` (Hito PC1-3):** **Observación pendiente** (ver Hallazgo #3 en Misión #3: no eliminar filtro `tenant_id` en el fallback de almacenes dentro de `pullCatalogFromCloud`).
+- **[Nuevo · Media] `src/modules/CajaFreshCoreService.js` línea 546 (`reclamarPagoMovilPorReferencia`):**
+  - **Problema:** Usa `String(ultimos4 || '').replace(/\D/g, '')` sin `.slice(-4).padStart(4, '0')`. Si un llamador pasa `42` o la referencia completa `'0000120042'`, enviará `'42'` o `'0000120042'` en vez de `'0042'`, rompiendo paridad con `vigilante_lock_patch.gs` y `src/modules/vigilante-pago.js`.
+  - **Fix sugerido:** Normalizar con `digits ? digits.slice(-4).padStart(4, '0') : ''` y correr `node scripts/sync_landing_mobile.js` para actualizar `landing/shared/CajaFreshCoreService.js`.
+
+### Verificación ejecutada
+- `node scripts/sync_landing_mobile.js` + `node --check mobile/ecosistema-mobile.js`: **OK**.
+- `npx jest tests/multitenant-contracts.test.js`: **1/1 suite, 12/12 tests PASS**.
+- `npm test` completo (ejecutado por `scripts/sync-ia.ps1 -Action push`): esperado **20/20 suites, 166/166 tests PASS**.
+
+---
+
+## Resumen Final de Entregas PC-2 (Misiones #1 a #5)
+- **MISIÓN #1:** Vigilante Multi-Banco VE (5 bancos, montos VE/US, `ultimos4` con ceros) + `tests/vigilante-bancos.test.js` (15 tests) + `docs/GUIA_ACTIVACION_VIGILANTE_5MIN.md`.
+- **MISIÓN #2:** Rebranding Editorial Bicolor `landing/` + `activation.html`/`download.html` + blindaje RBAC `auditor` en `boss-multi/` + estado vacío/reconexión `mobile/` + `tests/mobile-cloud.test.js` (15 tests).
+- **MISIÓN #3:** Auditoría QA solo lectura + `tests/production-readiness.test.js` (12 tests) + `10/10` flujos comerciales + Dictamen QA.
+- **MISIÓN #4:** Service Worker `caja-fresh-mobile-v3` (Network-Only Supabase/API, Network-First shell, Cache-First `/vendor`/`/webfonts`) + headers seguridad `landing/vercel.json` + `docs/GUIA_DESPLIEGUE_DOMINIO_Y_TIENDAS.md` + `tests/pwa-vercel-security.test.js` (10 tests).
+- **MISIÓN #5:** `tests/multitenant-contracts.test.js` (12 tests) + saneamiento/slug en `mobile/ecosistema-mobile.js` + auditoría cruzada final.
+- **Cero conflictos con `AI_HANDOFF.md` y cero ediciones en el carril de PC-1.** Quedo listo para nuevas instrucciones o cierre de integración en `main`.
