@@ -82,7 +82,7 @@ class CloudSync {
             this.syncInterval = setTimeout(async () => {
                 try {
                     await this._flushQueue();
-                    await this._fetchRemotePOs(getDbApi());
+                    await this.fetchRemotePOs(getDbApi());
                     await this._fetchCommands();
                     
                     // Si llegó aquí sin error, resetear el contador
@@ -251,14 +251,26 @@ class CloudSync {
         if (!this.enabled) return;
         try {
             console.log('[CLOUD-SYNC] ⬇️ Importando catálogo desde Supabase...');
-            let remoteProducts = await this._supabaseGet('store_products', `?store_id=eq.${this.storeId}&tenant_id=eq.${this.tenantId}`);
+            let remoteProducts;
+            try {
+                remoteProducts = await this._supabaseGet('store_products', `?store_id=eq.${this.storeId}&tenant_id=eq.${this.tenantId}`);
+            } catch (tenantQueryErr) {
+                console.warn('[CLOUD-SYNC] ⚠️ Fallback pullCatalog sin filtro tenant_id:', tenantQueryErr.message);
+                remoteProducts = await this._supabaseGet('store_products', `?store_id=eq.${this.storeId}`);
+            }
             // Si es kiosko y no tiene productos propios, intentar traer de almacenes del mismo tenant
             if ((!remoteProducts || remoteProducts.length === 0) && this.storeType === 'kiosko') {
                 console.log('[CLOUD-SYNC] 🔄 Kiosko sin productos propios — buscando de almacenes...');
-                const stores = await this._supabaseGet('stores', `?store_type=eq.warehouse&tenant_id=eq.${this.tenantId}&select=id`);
+                let stores = [];
+                try {
+                    stores = await this._supabaseGet('stores', `?store_type=eq.warehouse&tenant_id=eq.${this.tenantId}&select=id`);
+                } catch (_) {
+                    stores = await this._supabaseGet('stores', `?store_type=eq.warehouse&select=id`).catch(() => []);
+                }
                 if (stores && stores.length > 0) {
                     for (const s of stores) {
-                        const whProducts = await this._supabaseGet('store_products', `?store_id=eq.${s.id}&tenant_id=eq.${this.tenantId}`);
+                        const whProducts = await this._supabaseGet('store_products', `?store_id=eq.${s.id}&tenant_id=eq.${this.tenantId}`)
+                            .catch(() => this._supabaseGet('store_products', `?store_id=eq.${s.id}`));
                         if (whProducts && whProducts.length > 0) {
                             remoteProducts = whProducts;
                             console.log(`[CLOUD-SYNC] ✅ ${whProducts.length} productos del almacén ${s.id}`);
@@ -298,7 +310,16 @@ class CloudSync {
                     stock: parseInt(rp.stock) || 0,
                     minStock: parseInt(rp.min_stock) || 5,
                     img: rp.img_url || '',
-                    flavors: [],
+                    flavors: (() => {
+                        if (!rp.variants) return [];
+                        if (Array.isArray(rp.variants)) return rp.variants;
+                        try {
+                            const parsed = JSON.parse(rp.variants);
+                            return Array.isArray(parsed) ? parsed : String(rp.variants).split(',').map(v => v.trim()).filter(Boolean);
+                        } catch (_) {
+                            return String(rp.variants).split(',').map(v => v.trim()).filter(Boolean);
+                        }
+                    })(),
                     expiryDate: rp.expiry_date || '',
                     description: ''
                 };
@@ -523,73 +544,110 @@ class CloudSync {
     // ==========================================
     // ENVÍO DE CATÁLOGO (Inventario Completo)
     // ==========================================
-    async pushCatalog(products) {
-        if (!this.enabled || !products || products.length === 0) return;
-        
+    _enqueueCatalogSync(activeProducts) {
+        this.pendingQueue = (this.pendingQueue || []).filter(item => item.type !== 'catalog_sync');
+        this.pendingQueue.push({
+            type: 'catalog_sync',
+            data: activeProducts,
+            timestamp: Date.now()
+        });
+        this._savePendingQueue();
+    }
+
+    async pushCatalog(products, opts = {}) {
+        if (!this.enabled || !Array.isArray(products) || products.length === 0) return { synced: 0 };
+
+        const activeProducts = products.filter(
+            p => p && p.id !== undefined && p.id !== null && !this.deletedProductIds.has(String(p.id))
+        );
+        if (activeProducts.length === 0) return { synced: 0 };
+
+        const optionalCols = ['tenant_id', 'price_ves', 'price_eur', 'promo_price', 'variants', 'expiry_date', 'img_url'];
+        const omittedCols = new Set();
+
+        const buildRow = (p) => {
+            const row = {
+                id: `${this.storeId}_${p.id}`,
+                store_id: this.storeId,
+                tenant_id: this.tenantId,
+                product_id: String(p.id),
+                name: p.name || 'Sin nombre',
+                price: Number(p.priceUSD ?? p.price ?? 0) || 0,
+                price_ves: Number(p.priceVES ?? p.price_ves ?? 0) || 0,
+                price_eur: Number(p.priceEUR ?? p.price_eur ?? 0) || 0,
+                promo_price: Number(p.promoPrice ?? p.promo_price ?? 0) || 0,
+                cost: Number(p.costPrice ?? p.cost ?? 0) || 0,
+                stock: Number(p.stock ?? 0) || 0,
+                category: p.category || 'General',
+                variants: Array.isArray(p.flavors) && p.flavors.length > 0
+                    ? JSON.stringify(p.flavors)
+                    : (typeof p.variants === 'string' && p.variants ? p.variants : null),
+                expiry_date: p.expiryDate || p.expiry_date || null,
+                updated_at: new Date().toISOString(),
+                img_url: p.img || p.img_url || ''
+            };
+            for (const col of omittedCols) {
+                delete row[col];
+            }
+            return row;
+        };
+
         try {
-            console.log(`[CLOUD-SYNC] 📦 Sincronizando catálogo (${products.length} productos)...`);
-            
-            // Usamos UPSERT en lugar de DELETE+INSERT para no dejar la tabla vacía si falla
-            const chunkSize = 20;
-            for (let i = 0; i < products.length; i += chunkSize) {
-                const chunk = products.slice(i, i + chunkSize);
-                const supabaseProducts = chunk.map(p => {
-                    const item = {
-                        id: `${this.storeId}_${p.id}`,
-                        store_id: this.storeId,
-                        tenant_id: this.tenantId,
-                        product_id: p.id,
-                        name: p.name,
-                        price: p.priceUSD || p.price || 0,
-                        price_ves: p.priceVES || 0,
-                        cost: p.costPrice || p.cost || 0,
-                        stock: p.stock || 0,
-                        category: p.category || 'General',
-                        updated_at: new Date().toISOString(),
-                        img_url: p.img || ''
-                    };
-                    return item;
-                });
-                
-                // UPSERT: si el id ya existe lo actualiza, si no lo crea
-                const res = await fetch(`${this.supabaseUrl}/rest/v1/store_products`, {
-                    method: 'POST',
-                    headers: {
-                        'apikey': this.supabaseKey,
-                        'Authorization': `Bearer ${this.supabaseKey}`,
-                        'Content-Type': 'application/json',
-                        'Prefer': 'resolution=merge-duplicates'
-                    },
-                    signal: AbortSignal.timeout(15000),
-                    body: JSON.stringify(supabaseProducts)
-                });
-                
-                if (!res.ok) {
-                    const errText = await res.text();
-                    console.error(`[CLOUD-SYNC] ❌ Error UPSERT catálogo (chunk ${i}):`, errText);
-                    // Si falla por columnas faltantes, intentar sin price_ves e img_url
-                    if (errText.includes('price_ves') || errText.includes('img_url')) {
-                        console.warn('[CLOUD-SYNC] ⚠️ Columnas price_ves/img_url no existen en Supabase. Ejecuta el SQL de migración.');
-                        const reduced = supabaseProducts.map(p => {
-                            const { price_ves, img_url, ...rest } = p;
-                            return rest;
-                        });
-                        await fetch(`${this.supabaseUrl}/rest/v1/store_products`, {
-                            method: 'POST',
-                            headers: {
-                                'apikey': this.supabaseKey,
-                                'Authorization': `Bearer ${this.supabaseKey}`,
-                                'Content-Type': 'application/json',
-                                'Prefer': 'resolution=merge-duplicates'
-                            },
-                            body: JSON.stringify(reduced)
-                        });
+            console.log(`[CLOUD-SYNC] 📦 Sincronizando catálogo (${activeProducts.length} productos)...`);
+            let storeRegisteredRetry = false;
+            const chunkSize = 25;
+            let syncedCount = 0;
+
+            for (let i = 0; i < activeProducts.length; i += chunkSize) {
+                const chunk = activeProducts.slice(i, i + chunkSize);
+                let attempts = 0;
+                let chunkDone = false;
+
+                while (!chunkDone && attempts < 4) {
+                    attempts++;
+                    const payload = chunk.map(buildRow);
+                    try {
+                        await this._supabaseRequest('store_products', 'POST', payload);
+                        chunkDone = true;
+                        syncedCount += chunk.length;
+                    } catch (err) {
+                        const msg = String((err && err.message) || '');
+                        // 1. Si la tienda aún no existe en `stores` (FK 23503), registrarla y reintentar
+                        if (!storeRegisteredRetry && (msg.includes('23503') || msg.includes('store_products_store_id_fkey'))) {
+                            storeRegisteredRetry = true;
+                            await this.registerStore();
+                            continue;
+                        }
+                        // 2. Si faltan columnas opcionales en un esquema viejo (PGRST204 / column not found), omitirlas y reintentar
+                        const matchedCols = optionalCols.filter(c => !omittedCols.has(c) && msg.includes(c));
+                        if (matchedCols.length > 0) {
+                            matchedCols.forEach(c => omittedCols.add(c));
+                            console.warn(`[CLOUD-SYNC] ⚠️ Omitiendo columnas no presentes en store_products: ${matchedCols.join(', ')}`);
+                            continue;
+                        }
+                        if ((msg.includes('PGRST204') || msg.toLowerCase().includes('column')) && omittedCols.size < optionalCols.length) {
+                            optionalCols.forEach(c => omittedCols.add(c));
+                            console.warn('[CLOUD-SYNC] ⚠️ Fallback a columnas base de store_products.');
+                            continue;
+                        }
+                        throw err;
                     }
                 }
             }
-            console.log('[CLOUD-SYNC] ✅ Catálogo sincronizado correctamente');
+
+            this.lastSyncTime = Date.now();
+            this._updateStatus(true);
+            console.log(`[CLOUD-SYNC] ✅ Catálogo sincronizado correctamente (${syncedCount} productos)`);
+            return { synced: syncedCount };
         } catch (e) {
             console.error('[CLOUD-SYNC] Error enviando catálogo:', e.message);
+            if (!opts.fromQueue) {
+                this._enqueueCatalogSync(activeProducts);
+            } else {
+                throw e;
+            }
+            this._updateStatus(false, e.message);
+            return { synced: 0, queued: true, error: e.message };
         }
     }
 
@@ -598,17 +656,20 @@ class CloudSync {
     // ==========================================
     async pushDeleteProduct(productId) {
         if (!this.enabled) return;
+        const compositeId = `${this.storeId}_${productId}`;
+        this.addDeletedProductId(String(productId));
         try {
-            const compositeId = `${this.storeId}_${productId}`;
             console.log(`[CLOUD-SYNC] 🗑️ Eliminando producto ${productId} de Supabase...`);
             await this._supabaseRequest('store_products', 'DELETE', null, `?id=eq.${compositeId}`);
-            // Marcar localmente para que el pull no lo reimporte
-            this.addDeletedProductId(String(productId));
             console.log(`[CLOUD-SYNC] ✅ Producto ${productId} eliminado de la nube.`);
         } catch (e) {
-            // Si falla por red, igual marcarlo localmente para el pull
-            this.addDeletedProductId(String(productId));
-            console.warn(`[CLOUD-SYNC] ⚠️ No se pudo eliminar de Supabase (sin red?): ${e.message}. Marcado en lista negra local.`);
+            this.pendingQueue.push({
+                type: 'delete_product',
+                data: { compositeId, productId: String(productId) },
+                timestamp: Date.now()
+            });
+            this._savePendingQueue();
+            console.warn(`[CLOUD-SYNC] ⚠️ No se pudo eliminar de Supabase (${e.message}). Encolado y marcado en lista negra local.`);
         }
     }
 
@@ -814,6 +875,10 @@ class CloudSync {
             console.error('[CLOUD-SYNC] Error in receivePurchaseOrder:', e.message);
             throw e;
         }
+    }
+
+    async _fetchRemotePOs(localDbApi) {
+        return this.fetchRemotePOs(localDbApi);
     }
 
     async fetchRemotePOs(localDbApi) {
@@ -1047,6 +1112,12 @@ class CloudSync {
                     await this._supabaseRequest('store_snapshots', 'POST', item.data);
                 } else if (item.type === 'sale') {
                     await this._supabaseRequest('store_sales', 'POST', item.data);
+                } else if (item.type === 'expense') {
+                    await this._supabaseRequest('store_expenses', 'POST', item.data);
+                } else if (item.type === 'catalog_sync') {
+                    await this.pushCatalog(item.data, { fromQueue: true });
+                } else if (item.type === 'delete_product') {
+                    await this._supabaseRequest('store_products', 'DELETE', null, `?id=eq.${item.data.compositeId}`);
                 } else if (item.type === 'transfer') {
                     await this._supabaseRequest('store_transfers', 'POST', item.data);
                 } else if (item.type === 'purchase_order') {

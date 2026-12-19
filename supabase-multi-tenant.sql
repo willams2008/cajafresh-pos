@@ -103,6 +103,8 @@ SELECT
     COALESCE((SELECT COUNT(*) FROM store_products p WHERE p.store_id = s.id AND p.tenant_id = s.tenant_id), 0) AS total_products_count
 FROM stores s
 LEFT JOIN store_sales sa ON s.id = sa.store_id AND s.tenant_id = sa.tenant_id
+GROUP BY s.tenant_id, s.id, s.name, s.store_type, s.status, s.last_seen;
+
 -- 6. COLUMNAS DE CAJERO Y AUDITORÍA EN TIEMPO REAL
 DO $$ BEGIN
     ALTER TABLE store_sales ADD COLUMN IF NOT EXISTS cashier_name TEXT DEFAULT 'Cajero Principal';
