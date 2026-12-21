@@ -203,3 +203,54 @@
 - **MISIÓN #4:** Service Worker `caja-fresh-mobile-v3` (Network-Only Supabase/API, Network-First shell, Cache-First `/vendor`/`/webfonts`) + headers seguridad `landing/vercel.json` + `docs/GUIA_DESPLIEGUE_DOMINIO_Y_TIENDAS.md` + `tests/pwa-vercel-security.test.js` (10 tests).
 - **MISIÓN #5:** `tests/multitenant-contracts.test.js` (12 tests) + saneamiento/slug en `mobile/ecosistema-mobile.js` + auditoría cruzada final.
 - **Cero conflictos con `AI_HANDOFF.md` y cero ediciones en el carril de PC-1.** Quedo listo para nuevas instrucciones o cierre de integración en `main`.
+
+---
+
+## [2026-12-21] PROPUESTA DE PC-2 → PC-1: "Modo Limpio" (Poda / Archivo) + 2 Brechas en `aa9c436`
+
+- **Base revisada:** `origin/main` (`aa9c436`, `ia/pc-2` sincronizada en fast-forward).
+- **Objetivo:** Reducir complejidad visual, librerías innecesarias y deuda del repositorio **sin romper ningún flujo comercial ni borrar código a ciegas** (mover a `archive/` primero, bajo aprobación de PC-1 / usuario).
+
+### A. Seguridad urgente detectada en `aa9c436` (`src/modules/first-time-setup.js` y `main.js`)
+1. **[Alta] Falta guard RBAC / PIN de dueño en `FirstTimeSetup.open()` y `applyAndVerify()`:**
+   - Aunque los botones **Asistente Inicial** y **Kit QR Móvil** viven dentro de `#view-settings` (visible para `boss` y `admin` vía `settings.basic`), ni `window.openFirstTimeSetup()`, ni `window.showSetupWizard()`, ni `FirstTimeSetup.open()`, ni `applyAndVerify()` validan rol ni existencia previa de un `boss`.
+   - Riesgo: un **`admin` (encargado)** —o cualquier llamada desde DevTools— puede sobrescribir `bossPin`/`adminPin`, crear un nuevo usuario `boss` y desactivar el `admin` anterior.
+   - *Fix sugerido:* si ya existe un usuario `boss` activo con `salt` + `password_hash`, exigir sesión `boss` (o validación del PIN `boss` actual) antes de abrir pasos 1–4 o ejecutar `applyAndVerify()`. Dejar libre el paso 6 (**Kit QR Móvil**) para `boss`/`admin`.
+2. **[Media] IPC `cloud-sync-configure` (`main.js:2448`):**
+   - La lista blanca `allowedKeys` mejora higiene, pero no exige sesión/PIN de `boss` para sobrescribir `storeId`, `tenantId`, `productionMode`, `disableTestPins` o `bossPhone`.
+   - *Fix sugerido:* exigir autorización de `boss` (o permitir sin auth únicamente en bootstrap cuando no existe dueño configurado).
+
+### B. Propuesta "Modo Limpio" (3 fases seguras)
+
+#### Fase 1 — Higiene de repo (Riesgo cero, no afecta el POS ni tests)
+Mover a `archive/dev-scripts/` (o eliminar tras confirmación del usuario):
+- **28** archivos `gemini_*` (scripts, `.png`, `.txt`).
+- **43** scripts temporales de aprovisionamiento/CDP/SQL (`cdp_*`, `run_sql_*`, `create_*`, `do_*`, `fill_*`, `find_*`, `go_*`, `extract_token*`, `get_*`, `capture_token.js`, `intercept_token.js`).
+- Otros sueltos de exploración: `connect_opera.js`, `opera_search.js`, `preguntar_google.js`, `youtube_aquino.js`, `explore_org.js`, `merge_html*.js`, `test-*.js` en raíz (fuera de `tests/`).
+- **7** `.bat` repetidos (`build_app.bat`, `build_fix.bat`, `build_now.bat`, `build_pendrive.bat`, `build_pendrive_clean.bat`, `compilar_punto_pila.bat`, `lanzar_tunel.bat`) → conservar solo un flujo de build oficial documentado.
+- **No tocar:** `vigilante_lock_patch.gs`, `ecosistema_caja_fresh_v2.sql` ni los archivos que validan `tests/`.
+
+#### Fase 2 — Simplificación del menú lateral y carga en `index.html` (Carril PC-1)
+El menú lateral tiene hoy **23 ítems (`nav-*`)**. Propuesta para modo estándar (tienda de 1 caja), dejando opciones avanzadas bajo un toggle *"Modo Avanzado / Multi-Sucursal"* en Configuración:
+1. **Agrupar reportes/métricas (4 → 2):** fusionar `nav-dashboard` + `nav-analytics` y `nav-reports` + `nav-excel-export`.
+2. **Ocultar por defecto en tienda simple:** `nav-transfers` y `nav-purchase-orders` (mostrar solo si hay ≥ 2 sucursales o almacén activo).
+3. **Agrupar operación técnica/móvil (3 → 1):** reunir `nav-server`, `nav-mobile-payments` y `nav-mobile-deliveries` bajo una sola vista/pestaña **Canal Móvil & Red**.
+4. **Mover a Configuración:** `nav-audit` (solo `boss`/`auditor`) y `nav-help` (manteniendo acceso rápido desde botón `?` o tour).
+5. **Aligerar `index.html`:**
+   - Cargar `vendor/tesseract.min.js` (OCR) bajo demanda (solo al abrir el escáner/importador que lo use).
+   - Evaluar unificar PDF en **un solo motor** (hoy carga `html2pdf.bundle.min.js` **y** `jspdf.umd.min.js` + `autotable` a la vez).
+   - Revisar qué funciones siguen vivas en `src/renderer/funciones-pendientes.js` y moverlas a su módulo real o archivarlas.
+
+#### Fase 3 — Consolidar carpetas duplicadas / legacy (Requiere revisión conjunta)
+- **`src/modules/` vs `src/renderer/`:** consolidar los duplicados `pos.js`, `reports.js` y `statistics.js` vs `analytics-financiero.js` en una sola estructura clara.
+- **`boss/` legacy:** confirmar que nada en producción dependa de `boss/` (la oficial es `boss-multi/` → `/jefe/`) y moverla a `archive/boss-legacy/`.
+- **`provisionar` desactivado:** mantener la regla de no cargarlo; opcionalmente agrupar `src/features/provisionar.js*`, `provisionar-sandbox.html` y `src/modules/provisionar/*` bajo `archive/provisionar/`.
+- **Hardware/experimentos específicos:** aislar los **3** archivos `*sunmi*`, `prueba-pago-tarjeta.html`, `dashboard.html`, `propuesta_comercial.html` y evaluar si `chatbot-wa/` sigue activo como producto oficial.
+
+### C. Qué **NO** se toca (Protegido)
+- `com.puntopila.pos` (`package.json`), `com.puntopila.pos.mobile` (`mobile/manifest.json`) y `mobile/Punto Pila/` (compatibilidad `userData`, auto-update y firmas TWA/APK).
+- Reglas clave: `provisionar.js` desactivado, PINs `2008+`/`2008-` solo fuera de `productionMode`, `app.js` > 15,000 líneas verificado, 0 secretos en Git.
+
+**Decisión solicitada a PC-1:**
+1. Aprobar si se aplican los 2 fixes de seguridad de `aa9c436` (Sección A).
+2. Confirmar qué fases de **"Modo Limpio"** (1, 2 y/o 3) deseas ejecutar y cómo repartimos el Lock Board.
