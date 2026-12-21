@@ -64,20 +64,20 @@ try {
             fs.writeFileSync(startupLogPath, '--- LOG ROTADO AUTOMÁTICAMENTE (LÍMITE 2MB) ---\n' + tailBuf.toString('utf8'));
         }
     }
-} catch (e) {}
+} catch (e) { }
 
 const origLog = console.log;
 const origErr = console.error;
-console.log = function(...args) {
-    try { origLog.apply(console, args); } catch (e) {}
+console.log = function (...args) {
+    try { origLog.apply(console, args); } catch (e) { }
     const msg = args.map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ');
     // Escritura asíncrona no bloqueante para no congelar el bucle de eventos en discos lentos
-    fs.appendFile(startupLogPath, `[${new Date().toISOString()}] [LOG] ${msg}\n`, () => {});
+    fs.appendFile(startupLogPath, `[${new Date().toISOString()}] [LOG] ${msg}\n`, () => { });
 };
-console.error = function(...args) {
-    try { origErr.apply(console, args); } catch (e) {}
+console.error = function (...args) {
+    try { origErr.apply(console, args); } catch (e) { }
     const msg = args.map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ');
-    fs.appendFile(startupLogPath, `[${new Date().toISOString()}] [ERROR] ${msg}\n`, () => {});
+    fs.appendFile(startupLogPath, `[${new Date().toISOString()}] [ERROR] ${msg}\n`, () => { });
 };
 
 function logStartup(msg) {
@@ -243,7 +243,7 @@ function getStoreIdHelper(passedStoreId) {
     try {
         const settings = getPersistentSettings();
         return settings.storeId || '';
-    } catch(e) {
+    } catch (e) {
         return '';
     }
 }
@@ -261,7 +261,7 @@ async function syncCatalogToCloud(storeId) {
         try {
             const allProducts = await dbApi.getProducts(storeId);
             await cloudSync.pushCatalog(allProducts);
-        } catch(e) { console.error('Error syncing catalog', e); }
+        } catch (e) { console.error('Error syncing catalog', e); }
     }
 }
 
@@ -580,16 +580,16 @@ ipcMain.handle('db-update-user-last-login', async (e, userId) => {
 
 // Stores / Sucursales y Almacenes IPC Handlers
 ipcMain.handle('db-get-stores', async () => {
-    try { return await dbApi.getStores(); } catch(e) { return []; }
+    try { return await dbApi.getStores(); } catch (e) { return []; }
 });
 ipcMain.handle('db-save-store', async (e, store) => {
-    try { return await dbApi.saveStore(store); } catch(e) { return null; }
+    try { return await dbApi.saveStore(store); } catch (e) { return null; }
 });
 ipcMain.handle('db-delete-store', async (e, id) => {
-    try { return await dbApi.deleteStore(id); } catch(e) { return null; }
+    try { return await dbApi.deleteStore(id); } catch (e) { return null; }
 });
 ipcMain.handle('db-migrate-orphan-data', async (e, storeId) => {
-    try { return await dbApi.migrateOrphanData(storeId); } catch(e) { return 0; }
+    try { return await dbApi.migrateOrphanData(storeId); } catch (e) { return 0; }
 });
 
 // ==========================================
@@ -605,7 +605,7 @@ function logWA(msg) {
     const entry = `[${new Date().toISOString()}] ${msg}\n`;
     console.log(msg);
     if (logPath) {
-        try { fs.appendFileSync(logPath, entry); } catch(e) {}
+        try { fs.appendFileSync(logPath, entry); } catch (e) { }
     }
 }
 
@@ -657,9 +657,9 @@ async function initWhatsApp() {
         const singletonFiles = ['SingletonCookie', 'SingletonSocket'];
         singletonFiles.forEach(f => {
             const fp = path.join(sessionDir, 'session', f);
-            try { if (require('fs').existsSync(fp)) require('fs').unlinkSync(fp); } catch(e) {}
+            try { if (require('fs').existsSync(fp)) require('fs').unlinkSync(fp); } catch (e) { }
         });
-    } catch(e) {
+    } catch (e) {
         logWA('⚠️ No se pudo limpiar lock de sesión: ' + e.message);
     }
 
@@ -682,14 +682,14 @@ async function initWhatsApp() {
         authStrategy: new LocalAuth({
             dataPath: path.join(app.getPath('userData'), 'wwebjs_session')
         }),
-        authTimeoutMs: 0, 
+        authTimeoutMs: 0,
         qrMaxRetries: 30,
         puppeteer: {
             headless: true,
             executablePath: chromePath,
-            timeout: 0, 
+            timeout: 0,
             args: [
-                '--no-sandbox', 
+                '--no-sandbox',
                 '--disable-setuid-sandbox',
                 '--disable-extensions',
                 '--disable-gpu',
@@ -765,7 +765,7 @@ async function initWhatsApp() {
         // Solo procesar si parece un mensaje de banco o notificación (Análisis Universal)
         // Agregamos palabras clave comunes en notificaciones de correos y SMS
         const bankKeywordsRegex = /BS\.?|VES|PAGO|REF|REF\.?|REFERENCIA|MONTO|CANTIDAD|#|CONFIRMACION/i;
-        
+
         if (text && bankKeywordsRegex.test(text)) {
             const payment = parseSMSPayment(text, from);
             if (payment && payment.amount > 0) {
@@ -787,9 +787,9 @@ async function initWhatsApp() {
     const initTimeout = setTimeout(() => {
         if (!isWhatsappReady) {
             logWA('❌ Timeout alcanzado durante la inicialización');
-            updateWAStatus({ 
-                status: 'error', 
-                error: 'El motor tardó demasiado. Por favor, verifica tu conexión o reinicia la aplicación.' 
+            updateWAStatus({
+                status: 'error',
+                error: 'El motor tardó demasiado. Por favor, verifica tu conexión o reinicia la aplicación.'
             });
         }
     }, WA_INIT_TIMEOUT);
@@ -800,9 +800,9 @@ async function initWhatsApp() {
     }).catch(err => {
         clearTimeout(initTimeout);
         logWA('❌ Fallo crítico al lanzar Client.initialize(): ' + err.message);
-        updateWAStatus({ 
-            status: 'error', 
-            error: 'Error de motor: ' + (err.message || 'Desconocido') 
+        updateWAStatus({
+            status: 'error',
+            error: 'Error de motor: ' + (err.message || 'Desconocido')
         });
     });
 }
@@ -830,19 +830,19 @@ ipcMain.handle('whatsapp-get-status', async () => {
 
 ipcMain.handle('whatsapp-logout', async () => {
     logWA('🛑 Solicitud de desvinculación recibida.');
-    
+
     // 1. Intentar logout de gracia
     if (whatsappClient) {
         try {
             await whatsappClient.logout();
             logWA('👋 Logout ejecutado.');
-        } catch(e) {
+        } catch (e) {
             logWA(`⚠️ Error en logout (ignorando): ${e.message}`);
         }
-        
+
         try {
             await whatsappClient.destroy();
-        } catch(e) {}
+        } catch (e) { }
         whatsappClient = null;
     }
 
@@ -856,7 +856,7 @@ ipcMain.handle('whatsapp-logout', async () => {
             fs.rmSync(sessionDir, { recursive: true, force: true });
             logWA('🗑️ Carpeta de sesión eliminada con éxito.');
         }
-    } catch(e) {
+    } catch (e) {
         logWA('⚠️ No se pudo eliminar la carpeta de sesión: ' + e.message);
     }
 
@@ -913,7 +913,7 @@ setInterval(async () => {
             }
         } catch (e) {
             logWA(`💔 Heartbeat fallido: ${e.message}`);
-            
+
             // Si el heartbeat detecta el motor muerto, auto-reiniciar (con límite)
             if (e.message.includes('detached Frame') || e.message.includes('Session closed') || e.message.includes('Target closed')) {
                 logWA('🚨 Heartbeat detectó CRASH FATAL.');
@@ -954,17 +954,20 @@ async function getPublicIP() {
 
 
 async function updateDiscovery(localIP, tunnelUrl) {
-    const storeId = await licenseSystem.getStoreId();
-    const businessId = storeId && storeId !== 'demo_store' ? `puntopila_pos_${storeId}` : 'cajafresh_pos_v2_778899_remote';
-    
+    const persisted = getPersistentSettings();
+    const storeId = (persisted && persisted.storeId) || (await licenseSystem.getStoreId());
+    const businessId = storeId && storeId !== 'demo_store' && storeId !== 'mi_tienda'
+        ? `puntopila_pos_${storeId}`
+        : 'cajafresh_pos_v2_778899_remote';
+
     const fullUrl = tunnelUrl ? (tunnelUrl.startsWith('http') ? tunnelUrl : `https://${tunnelUrl}`) : `http://${localIP}:3000`;
-    
+
     const mobileUrl = `${fullUrl.replace(/\/$/, '')}/mobile#bid=${businessId}`;
 
     // Mensajes y diseño adaptativo (Local vs Remoto)
     const isLocal = !tunnelUrl;
     const titleText = isLocal ? 'CAJA POS (Solo Wi-Fi)' : 'CAJA POS (Remoto)';
-    
+
     const options = {
         hostname: 'ntfy.sh',
         path: `/${businessId}`,
@@ -1031,7 +1034,7 @@ function startServer() {
     // ==========================================
     const bossMultiPath = path.join(__dirname, 'boss-multi');
     const bossMultiIndex = path.join(bossMultiPath, 'index.html');
-    const bossMultiExists = (() => { try { return fs.existsSync(bossMultiIndex) && fs.statSync(bossMultiIndex).isFile(); } catch(e) { return false; } })();
+    const bossMultiExists = (() => { try { return fs.existsSync(bossMultiIndex) && fs.statSync(bossMultiIndex).isFile(); } catch (e) { return false; } })();
 
     function serveJefeFile(req, res) {
         if (!bossMultiExists) {
@@ -1099,7 +1102,7 @@ function startServer() {
         logStartup('DEBUG: Petición recibida en raíz (/). Sirviendo landing/index.html');
         res.sendFile(path.join(__dirname, 'landing', 'index.html'));
     });
-    
+
     serverApp.use('/', express.static(path.join(__dirname, 'landing')));
     serverApp.use('/mobile', express.static(path.join(__dirname, 'mobile')));
     serverApp.use('/vendor', express.static(path.join(__dirname, 'vendor')));
@@ -1117,7 +1120,7 @@ function startServer() {
                 const sysConfig = require('./src/config');
                 supaUrl = sysConfig.supabase.url;
                 supaKey = sysConfig.supabase.key;
-            } catch(e) {
+            } catch (e) {
                 supaUrl = 'https://effgvevvnfzcuvtulyvs.supabase.co';
                 supaKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVmZmd2ZXZ2bmZ6Y3V2dHVseXZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY5NTg0MzgsImV4cCI6MjA5MjUzNDQzOH0.0WzyJcGCuGYfJAIE9g1Gxcm5G4thooHxDV0a4D5jMVk';
             }
@@ -1141,7 +1144,7 @@ function startServer() {
             storeId: userSettings.storeId || 'mi_tienda'
         });
     });
-    
+
     // Rutas para servir Imágenes Estáticas de la Landing
     serverApp.get('/pos-pantalla.png', (req, res) => {
         res.sendFile(path.join(__dirname, 'pos-pantalla.png'));
@@ -1203,7 +1206,7 @@ function startServer() {
                 bank: data.bank || 'Banesco/Gmail',
                 rawText: data.text || 'Pago desde iPhone/Gmail'
             };
-        } 
+        }
         // Caso 2: Envío de SMS crudo para procesar localmente
         else if (data.text) {
             payment = parseSMSPayment(data.text, data.from);
@@ -1217,10 +1220,10 @@ function startServer() {
             }
 
             console.log(`💰 Pago Detectado: ${payment.amount} Bs [${payment.bank}] Ref: ${payment.reference}`);
-            
+
             // 1. Notificar a los dispositivos móviles conectados
             if (io) io.emit('payment-detected', payment);
-            
+
             // 2. Notificar a la ventana principal de la PC
             if (mainWindow) mainWindow.webContents.send('payment-detected', payment);
 
@@ -1269,7 +1272,7 @@ function startServer() {
                 const sysConfig = require('./src/config');
                 supaUrl = sysConfig.supabase.url;
                 supaKey = sysConfig.supabase.key;
-            } catch(e) {
+            } catch (e) {
                 supaUrl = 'https://effgvevvnfzcuvtulyvs.supabase.co';
                 supaKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVmZmd2ZXZ2bmZ6Y3V2dHVseXZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY5NTg0MzgsImV4cCI6MjA5MjUzNDQzOH0.0WzyJcGCuGYfJAIE9g1Gxcm5G4thooHxDV0a4D5jMVk';
             }
@@ -1297,12 +1300,12 @@ function startServer() {
             const sales = await dbApi.getSales(settings.storeId || '', 300);
             const parsed = sales.map(s => {
                 if (typeof s.items === 'string') {
-                    try { s.items = JSON.parse(s.items); } catch(e) { s.items = []; }
+                    try { s.items = JSON.parse(s.items); } catch (e) { s.items = []; }
                 }
                 return s;
             });
             res.json(parsed);
-        } catch(e) {
+        } catch (e) {
             console.error('Boss API sales error:', e.message);
             res.json([]);
         }
@@ -1314,7 +1317,7 @@ function startServer() {
             const settings = getPersistentSettings();
             const products = await dbApi.getProducts(settings.storeId || '');
             res.json(products);
-        } catch(e) {
+        } catch (e) {
             console.error('Boss API inventory error:', e.message);
             res.json([]);
         }
@@ -1326,7 +1329,7 @@ function startServer() {
             const settings = getPersistentSettings();
             const credits = await dbApi.getCredits(settings.storeId || '');
             res.json(credits);
-        } catch(e) {
+        } catch (e) {
             console.error('Boss API credits error:', e.message);
             res.json([]);
         }
@@ -1357,7 +1360,7 @@ function startServer() {
                 io.emit('products-updated', lastSyncedProducts);
             }
             res.json({ success: true });
-        } catch(e) {
+        } catch (e) {
             console.error('Boss API update-product error:', e.message);
             res.json({ success: false, error: e.message });
         }
@@ -1395,8 +1398,8 @@ function startServer() {
             const raw = execSync('powershell "Get-PnpDevice | Where-Object {$_.InstanceId -like \'*0E8D*\'} | Select-Object FriendlyName, InstanceId | ConvertTo-Json -Compress"', { timeout: 5000, encoding: 'utf8', shell: 'powershell.exe' });
             const parsed = JSON.parse(raw.trim());
             const arr = Array.isArray(parsed) ? parsed : [parsed];
-            res.json(arr.map(function(d) { return { name: d.FriendlyName || 'Sunmi P3', vid: '0E8D', pid: '201C', driver: 'WinUSB' }; }));
-        } catch(e) {
+            res.json(arr.map(function (d) { return { name: d.FriendlyName || 'Sunmi P3', vid: '0E8D', pid: '201C', driver: 'WinUSB' }; }));
+        } catch (e) {
             res.json([{ name: 'Sunmi P3', vid: '0E8D', pid: '201C', driver: 'WinUSB', note: 'deteccion estatica' }]);
         }
     });
@@ -1406,7 +1409,7 @@ function startServer() {
         try {
             const raw = execSync('powershell "(Get-CimInstance Win32_Printer -Filter \'Default=$true\').Name"', { timeout: 5000, encoding: 'utf8', shell: 'powershell.exe' });
             res.json({ name: raw.trim() || 'Impresora termica (por defecto)' });
-        } catch(e) {
+        } catch (e) {
             res.json({ name: 'Impresora termica (por defecto del sistema)' });
         }
     });
@@ -1432,7 +1435,7 @@ function startServer() {
 
     io.on('connection', (socket) => {
         console.log('📱 Dispositivo móvil conectado:', socket.id);
-        
+
         // ENVÍO INSTANTÁNEO: Si tenemos productos en cache, enviarlos de inmediato
         if (lastSyncedProducts) {
             console.log('⚡ Enviando menú instantáneo desde cache...');
@@ -1443,7 +1446,7 @@ function startServer() {
         if (mainWindow) {
             mainWindow.webContents.send('request-sync');
         }
-        
+
         socket.on('request-sync', () => {
             console.log('🔄 El móvil solicitó actualización del menú.');
             if (lastSyncedProducts) {
@@ -1453,7 +1456,7 @@ function startServer() {
                 mainWindow.webContents.send('request-sync');
             }
         });
-        
+
         socket.on('new-order', (orderData) => {
             console.log('Pedido recibido del móvil:', orderData);
             // Reenviar el pedido al proceso de renderizado de la PC
@@ -1481,7 +1484,7 @@ function startServer() {
 
     server.listen(serverPort, '0.0.0.0', async () => {
         console.log(`🚀 Servidor POS escuchando en puerto ${serverPort} (All Interfaces)`);
-        
+
         // Publicar IP local inicial en la nube
         updateDiscovery(getLocalIP(), null);
 
@@ -1501,7 +1504,7 @@ function cleanEnv() {
 function notifyTunnel(url, provider) {
     currentTunnelUrl = url;
     console.log(`✅ Túnel ${provider} establecido: ${url}`);
-    
+
     // Obtener settings para saber si es un dominio estático
     const settings = getPersistentSettings();
     const isStatic = settings.ngrokDomain && url.includes(settings.ngrokDomain);
@@ -1510,10 +1513,10 @@ function notifyTunnel(url, provider) {
     updateDiscovery(getLocalIP(), url);
 
     if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('tunnel-info', { 
-            url, 
+        mainWindow.webContents.send('tunnel-info', {
+            url,
             provider,
-            isStatic: !!isStatic 
+            isStatic: !!isStatic
         });
     }
 }
@@ -1526,8 +1529,8 @@ async function tryCloudflare() {
         let cfToken = userSettings.cloudflareToken || (config && config.cloudflare && config.cloudflare.token) || process.env.CLOUDFLARE_TOKEN;
 
         if (cfToken) {
-            // Limpieza automática y robusta del token de Cloudflare
-            const match = cfToken.match(/(eyJh[A-Za-z0-9_-]+)/);
+            // Limpieza automática y robusta del token Base64 de Cloudflare (preservando +, / y = de Base64 estándar)
+            const match = cfToken.match(/(eyJh[A-Za-z0-9+/=_-]{20,})/);
             if (match) {
                 cfToken = match[1];
             } else {
@@ -1544,7 +1547,7 @@ async function tryCloudflare() {
             // Al ser autenticado, asumimos que el dominio configurado por el usuario es el target
             const domain = userSettings.cloudflareDomain || (config && config.cloudflare && config.cloudflare.domain) || process.env.CLOUDFLARE_DOMAIN || 'caja-fresh.puntopila.emprende.ve';
             const url = `https://${domain}`;
-            
+
             cf.stdout.on('data', (data) => {
                 console.log(`[CLOUDFLARE-AUTH] ${data.toString().trim()}`);
             });
@@ -1586,36 +1589,36 @@ async function tryCloudflare() {
                 }
             }, 35000);
 
-        const check = (data) => {
-            const text = data.toString();
-            const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-            if (match && !found) {
-                found = true;
-                clearTimeout(timeout);
-                
-                // Esperar 5 segundos para asegurar que los servidores Edge de Cloudflare se enruten antes de publicar (evita error 1033)
-                setTimeout(() => {
-                    notifyTunnel(match[0], 'cloudflare');
-                    resolve(true);
-                }, 5000);
-            }
-        };
+            const check = (data) => {
+                const text = data.toString();
+                const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+                if (match && !found) {
+                    found = true;
+                    clearTimeout(timeout);
 
-        cf.stderr.on('data', check);
-        cf.stdout.on('data', check);
-        cf.on('error', () => { clearTimeout(timeout); resolve(false); });
-        
-        cf.on('close', (code) => { 
-            if (!found) { 
-                clearTimeout(timeout); 
-                resolve(false); 
-            } else {
-                // Si ya estaba funcionando y se cierra, reiniciar la cadena
-                console.log(`🔌 Túnel Cloudflare cerrado (Código: ${code}). Reintentando...`);
-                currentTunnelUrl = null;
-                setTimeout(startTunnelChain, 5000); // Esperar 5s antes de reintentar
-            }
-        });
+                    // Esperar 5 segundos para asegurar que los servidores Edge de Cloudflare se enruten antes de publicar (evita error 1033)
+                    setTimeout(() => {
+                        notifyTunnel(match[0], 'cloudflare');
+                        resolve(true);
+                    }, 5000);
+                }
+            };
+
+            cf.stderr.on('data', check);
+            cf.stdout.on('data', check);
+            cf.on('error', () => { clearTimeout(timeout); resolve(false); });
+
+            cf.on('close', (code) => {
+                if (!found) {
+                    clearTimeout(timeout);
+                    resolve(false);
+                } else {
+                    // Si ya estaba funcionando y se cierra, reiniciar la cadena
+                    console.log(`🔌 Túnel Cloudflare cerrado (Código: ${code}). Reintentando...`);
+                    currentTunnelUrl = null;
+                    setTimeout(startTunnelChain, 5000); // Esperar 5s antes de reintentar
+                }
+            });
         }
     });
 }
@@ -1648,7 +1651,7 @@ async function tryServeo() {
             if (match && !found) {
                 found = true;
                 clearTimeout(timeout);
-                notifyTunnel(match[0], 'serveo'); 
+                notifyTunnel(match[0], 'serveo');
                 resolve(true);
             }
         };
@@ -1669,9 +1672,9 @@ async function tryLocaltunnel() {
                 return resolve(false);
             }
             console.log('🔗 Intentando Localtunnel (Link Permanente)...');
-            const tunnel = await localtunnel({ 
-                port: serverPort, 
-                subdomain: 'puntopila-pos' 
+            const tunnel = await localtunnel({
+                port: serverPort,
+                subdomain: 'puntopila-pos'
             });
 
             tunnel.on('error', (err) => {
@@ -1681,7 +1684,7 @@ async function tryLocaltunnel() {
             tunnel.on('close', () => {
                 console.log('🔌 Localtunnel cerrado.');
                 currentTunnelUrl = null;
-                startTunnelChain(); 
+                startTunnelChain();
             });
 
             // Obtener IP pública para el bypass
@@ -1731,7 +1734,7 @@ async function tryNgrok() {
 
             console.log('🔗 Intentando Ngrok...');
             // Matar cualquier sesión previa del wrapper para evitar "tunnel already exists"
-            try { await ngrok.kill(); } catch(e) {}
+            try { await ngrok.kill(); } catch (e) { }
 
             const connectOptions = {
                 addr: serverPort,
@@ -1774,20 +1777,20 @@ async function startTunnelChain() {
         try {
             const { execSync } = require('child_process');
             if (/^win/.test(process.platform)) {
-                try { execSync('taskkill /F /IM cloudflared.exe /T', { stdio: 'ignore' }); } catch(e) {}
-                try { execSync('taskkill /F /IM ssh.exe /T', { stdio: 'ignore' }); } catch(e) {}
-                try { execSync('taskkill /F /IM ngrok.exe /T', { stdio: 'ignore' }); } catch(e) {}
-                try { execSync('taskkill /F /IM lt.exe /T', { stdio: 'ignore' }); } catch(e) {}
+                try { execSync('taskkill /F /IM cloudflared.exe /T', { stdio: 'ignore' }); } catch (e) { }
+                try { execSync('taskkill /F /IM ssh.exe /T', { stdio: 'ignore' }); } catch (e) { }
+                try { execSync('taskkill /F /IM ngrok.exe /T', { stdio: 'ignore' }); } catch (e) { }
+                try { execSync('taskkill /F /IM lt.exe /T', { stdio: 'ignore' }); } catch (e) { }
             } else {
-                try { execSync('killall -9 cloudflared ssh ngrok lt', { stdio: 'ignore' }); } catch(e) {}
+                try { execSync('killall -9 cloudflared ssh ngrok lt', { stdio: 'ignore' }); } catch (e) { }
             }
-        } catch (e) {}
+        } catch (e) { }
 
         // Pausa garantizada para que el SO libere los recursos
         await new Promise(r => setTimeout(r, 2000));
 
         const userSettings = getPersistentSettings();
-        
+
         // 1. Ngrok (Si hay token)
         if (userSettings.ngrokAuthToken) {
             if (await tryNgrok()) { isStartingTunnel = false; return; }
@@ -1819,7 +1822,7 @@ function createWindow() {
     _createWindowCount++;
     logStartup(`🏗️ createWindow() called (#${_createWindowCount})`);
     if (_createWindowCount > 1) {
-        logStartup(`⚠️ WARNING: createWindow called ${_createWindowCount} times! Stack: ${new Error().stack?.split('\n').slice(2,6).join(' | ')}`);
+        logStartup(`⚠️ WARNING: createWindow called ${_createWindowCount} times! Stack: ${new Error().stack?.split('\n').slice(2, 6).join(' | ')}`);
     }
     mainWindow = new BrowserWindow({
         width: 1280,
@@ -1854,12 +1857,12 @@ function createWindow() {
         const ip = getLocalIP();
         const storeId = await licenseSystem.getStoreId();
         const businessId = storeId && storeId !== 'demo_store' ? `puntopila_pos_${storeId}` : 'cajafresh_pos_v2_778899_remote';
-        
+
         const mobileUrl = `http://${ip}:${serverPort}/mobile#bid=${businessId}`;
         const qrData = await QRCode.toDataURL(mobileUrl);
-        
+
         mainWindow.webContents.send('server-info', { ip, port: serverPort, url: mobileUrl, qr: qrData, bid: businessId });
-        
+
         // Si el túnel ya estaba listo, enviarlo también
         if (currentTunnelUrl) {
             const isCloudflare = currentTunnelUrl.includes('cloudflare');
@@ -1867,8 +1870,8 @@ function createWindow() {
                 mainWindow.webContents.send('tunnel-info', { url: currentTunnelUrl, provider: 'cloudflare', bid: businessId });
             } else {
                 getPublicIP().then(ip => {
-                    mainWindow.webContents.send('tunnel-info', { 
-                        url: currentTunnelUrl, 
+                    mainWindow.webContents.send('tunnel-info', {
+                        url: currentTunnelUrl,
                         provider: 'localtunnel',
                         publicIP: ip,
                         bid: businessId
@@ -2018,7 +2021,7 @@ try {
 ipcMain.on('check-for-updates', () => {
     try {
         if (autoUpdater) autoUpdater.checkForUpdates();
-    } catch(err) {
+    } catch (err) {
         if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('update-status', { status: 'error', error: err.message });
         }
@@ -2027,7 +2030,7 @@ ipcMain.on('check-for-updates', () => {
 ipcMain.on('download-update', () => {
     try {
         if (autoUpdater) autoUpdater.downloadUpdate();
-    } catch(err) {
+    } catch (err) {
         if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('update-status', { status: 'error', error: err.message });
         }
@@ -2063,7 +2066,7 @@ app.whenReady().then(async () => {
 
     // ── Verificar licencia antes de abrir el POS ────────────
     const licCheck = await licenseSystem.checkLicense();
-    
+
     if (!licCheck.valid) {
         // Sin licencia válida → mostrar pantalla de activación
         console.log(`[LICENSE] Acceso denegado: ${licCheck.reason}`);
@@ -2120,7 +2123,7 @@ app.whenReady().then(async () => {
         try {
             console.log('[AUTO-UPDATE] 🔍 Buscando actualizaciones al inicio...');
             autoUpdater.checkForUpdates();
-        } catch(e) {
+        } catch (e) {
             console.error('[AUTO-UPDATE] Error al buscar actualizaciones:', e.message);
         }
     }, 10000);
@@ -2191,7 +2194,7 @@ ipcMain.on('sync-products', (event, data) => {
                 lastSyncedProducts = data;
             }
         }
-        
+
         try {
             const safeString = JSON.stringify(data);
             if (safeString.length < 50000000) { // Max 50MB
@@ -2199,7 +2202,7 @@ ipcMain.on('sync-products', (event, data) => {
             } else {
                 console.error("Payload too big to emit:", safeString.length);
             }
-        } catch(e) {
+        } catch (e) {
             console.error("Failed to stringify data before emit", e);
         }
     } catch (error) {
@@ -2232,7 +2235,7 @@ ipcMain.handle('whatsapp-send-pdf', async (event, { phone, base64Data, filename 
     if (!isWhatsappReady) {
         return { success: false, error: 'WhatsApp no está conectado. Escanea el QR.' };
     }
-    
+
     try {
         // Verificar estado real antes de enviar
         const state = await whatsappClient.getState();
@@ -2246,7 +2249,7 @@ ipcMain.handle('whatsapp-send-pdf', async (event, { phone, base64Data, filename 
         const { MessageMedia } = require('whatsapp-web.js');
         const cleanBase64 = base64Data.split(',')[1] || base64Data;
         const media = new MessageMedia('application/pdf', cleanBase64, filename);
-        
+
         const target = phone.includes('@') ? phone : `${phone}@c.us`;
         logWA(`📄 Enviando PDF a ${target}: ${filename}`);
         await whatsappClient.sendMessage(target, media, { sendMediaAsDocument: true });
@@ -2254,7 +2257,7 @@ ipcMain.handle('whatsapp-send-pdf', async (event, { phone, base64Data, filename 
         return { success: true };
     } catch (error) {
         logWA(`❌ Error enviando PDF: ${error.message}`);
-        
+
         // AUTO-RESTART si ocurre el error fatal de Chromium (Detached Frame o Target Closed)
         if (error.message.includes('detached Frame') || error.message.includes('Session closed') || error.message.includes('Target closed')) {
             logWA('🚨 CRASH FATAL DETECTADO (Puppeteer). Reiniciando motor automáticamente...');
@@ -2277,7 +2280,7 @@ ipcMain.handle('whatsapp-send-report', async (event, { phone, message }) => {
     if (!isWhatsappReady) {
         return { success: false, error: 'WhatsApp no está conectado. Escanea el QR.' };
     }
-    
+
     try {
         // Verificar estado real antes de enviar
         const state = await whatsappClient.getState();
@@ -2295,21 +2298,21 @@ ipcMain.handle('whatsapp-send-report', async (event, { phone, message }) => {
         return { success: true };
     } catch (error) {
         logWA(`❌ Error enviando mensaje: ${error.message}`);
-        
+
         // AUTO-RESTART si ocurre el error fatal de Chromium (Detached Frame o Target Closed)
         if (error.message.includes('detached Frame') || error.message.includes('Session closed') || error.message.includes('Target closed')) {
             logWA('🚨 CRASH FATAL DETECTADO (Puppeteer). Reiniciando motor automáticamente...');
             isWhatsappReady = false;
             updateWAStatus({ status: 'error', error: 'El navegador interno colapsó. Reiniciando...' });
-            
+
             // Ejecutar reinicio en background sin bloquear
             setTimeout(() => {
                 initWhatsApp(); // Esto destruirá el roto y creará uno nuevo
             }, 2000);
-            
+
             return { success: false, error: 'Motor colapsado. Se está reiniciando, vuelve a intentarlo en 10 segundos.' };
         }
-        
+
         // Si el error indica desconexión normal
         if (error.message.includes('not ready') || error.message.includes('UNPAIRED') || error.message.includes('not logged')) {
             isWhatsappReady = false;
@@ -2323,7 +2326,21 @@ ipcMain.handle('whatsapp-send-report', async (event, { phone, message }) => {
 ipcMain.handle('save-data', async (event, { filename, data }) => {
     try {
         const filePath = path.join(app.getPath('userData'), filename);
-        fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+        let payloadToWrite = data;
+        if (filename === 'settings.json' && data && typeof data === 'object') {
+            let existing = {};
+            try {
+                if (fs.existsSync(filePath)) existing = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            } catch (_) {}
+            payloadToWrite = { ...existing, ...data };
+            // Preservar credenciales críticas en disco si el renderer envió undefined
+            for (const key of ['supabaseUrl', 'supabaseKey', 'cloudflareToken', 'cloudflareDomain', 'storeId', 'tenantId']) {
+                if ((data[key] === undefined || data[key] === null) && existing[key]) {
+                    payloadToWrite[key] = existing[key];
+                }
+            }
+        }
+        fs.writeFileSync(filePath, JSON.stringify(payloadToWrite, null, 2));
         return { success: true };
     } catch (err) {
         console.error(`Error guardando ${filename}:`, err);
@@ -2350,7 +2367,115 @@ ipcMain.on('request-discovery-update', () => {
 });
 
 ipcMain.on('request-tunnel-info', (event) => {
-    event.reply('tunnel-info', { url: currentTunnelUrl, localIP: getLocalIP() });
+    event.reply('tunnel-info', { url: currentTunnelUrl, localIP: getLocalIP(), port: serverPort });
+});
+
+function probeHttpUrl(targetUrl, timeoutMs = 3500) {
+    return new Promise((resolve) => {
+        try {
+            const parsed = new URL(targetUrl);
+            const client = parsed.protocol === 'https:' ? https : http;
+            const req = client.request(parsed, {
+                method: 'GET',
+                timeout: timeoutMs,
+                headers: { 'User-Agent': 'CajaFreshPOS-Diag/2.0' }
+            }, (res) => {
+                let snippet = '';
+                res.setEncoding('utf8');
+                res.on('data', (chunk) => {
+                    if (snippet.length < 1200) snippet += chunk;
+                });
+                res.on('end', () => {
+                    const code = res.statusCode || 0;
+                    const isCf1033 = code === 530 || /Error\s*1033|Cloudflare Tunnel error|cf-error-code">1033/i.test(snippet);
+                    resolve({
+                        checkedUrl: targetUrl,
+                        reachable: code >= 200 && code < 500 && !isCf1033,
+                        statusCode: code,
+                        isCloudflare1033: isCf1033,
+                        error: isCf1033 ? 'Cloudflare Error 1033 (Túnel Cloudflare sin token activo o apagado en esta PC)' : (code >= 500 ? `HTTP ${code}` : '')
+                    });
+                });
+            });
+            req.on('timeout', () => {
+                req.destroy();
+                resolve({ checkedUrl: targetUrl, reachable: false, statusCode: 0, isCloudflare1033: false, error: 'Tiempo de espera agotado' });
+            });
+            req.on('error', (err) => {
+                resolve({ checkedUrl: targetUrl, reachable: false, statusCode: 0, isCloudflare1033: false, error: err.message });
+            });
+            req.end();
+        } catch (err) {
+            resolve({ checkedUrl: String(targetUrl || ''), reachable: false, statusCode: 0, isCloudflare1033: false, error: err.message });
+        }
+    });
+}
+
+ipcMain.handle('get-connection-diagnostics', async (event, domainToCheck) => {
+    try {
+        const persisted = getPersistentSettings() || {};
+        const localIP = getLocalIP();
+        const localOrigin = `http://${localIP}:${serverPort}`;
+        const candidateDomain = String(domainToCheck || persisted.publicDomain || persisted.cloudflareDomain || '').trim();
+        let normalizedDomain = '';
+        if (candidateDomain) {
+            normalizedDomain = (/^https?:\/\//i.test(candidateDomain) ? candidateDomain : `https://${candidateDomain}`).replace(/\/+$/, '');
+        }
+
+        let domainCheck = null;
+        if (normalizedDomain) {
+            domainCheck = await probeHttpUrl(normalizedDomain, 3500);
+        }
+
+        return {
+            localIP,
+            serverPort,
+            localOrigin,
+            tunnelUrl: currentTunnelUrl || '',
+            hasCfToken: !!(persisted.cloudflareToken && String(persisted.cloudflareToken).trim()),
+            cloudflareDomain: persisted.cloudflareDomain || '',
+            publicDomain: normalizedDomain,
+            domainCheck,
+            storeId: persisted.storeId || (cloudSync && cloudSync.storeId) || '',
+            tenantId: persisted.tenantId || (cloudSync && cloudSync.tenantId) || '',
+            storeName: persisted.storeName || '',
+            brandName: persisted.brandName || persisted.companyName || '',
+            cloudSync: cloudSync ? {
+                enabled: !!cloudSync.enabled,
+                storeId: cloudSync.storeId || '',
+                tenantId: cloudSync.tenantId || '',
+                pendingCount: Array.isArray(cloudSync.pendingQueue) ? cloudSync.pendingQueue.length : 0
+            } : { enabled: false, storeId: '', tenantId: '', pendingCount: 0 },
+            whatsapp: {
+                ready: !!isWhatsappReady,
+                status: lastWhatsappStatus ? {
+                    status: lastWhatsappStatus.status || 'disconnected',
+                    message: lastWhatsappStatus.message || '',
+                    error: lastWhatsappStatus.error || '',
+                    qr: lastWhatsappStatus.qr || ''
+                } : { status: 'disconnected' }
+            }
+        };
+    } catch (err) {
+        console.error('[DIAG] Error en get-connection-diagnostics:', err && (err.stack || err.message || String(err)));
+        return {
+            localIP: '127.0.0.1',
+            serverPort,
+            localOrigin: `http://127.0.0.1:${serverPort}`,
+            tunnelUrl: currentTunnelUrl || '',
+            hasCfToken: false,
+            cloudflareDomain: '',
+            publicDomain: '',
+            domainCheck: null,
+            storeId: '',
+            tenantId: '',
+            storeName: '',
+            brandName: '',
+            cloudSync: { enabled: false, storeId: '', tenantId: '', pendingCount: 0 },
+            whatsapp: { ready: false, status: { status: 'disconnected' } },
+            error: err && err.message ? err.message : String(err)
+        };
+    }
 });
 
 async function restartTunnelsHelper() {
@@ -2388,10 +2513,10 @@ ipcMain.handle('select-mobile-bg', async (event) => {
         const sourcePath = result.filePaths[0];
         const ext = path.extname(sourcePath);
         const destPath = path.join(__dirname, 'mobile', `custom_bg${ext}`);
-        
+
         // Copiar archivo de forma sincrónica para seguridad
         fs.copyFileSync(sourcePath, destPath);
-        
+
         console.log(`🖼️ Imagen de fondo móvil actualizada: ${destPath}`);
         return `custom_bg${ext}?v=${Date.now()}`; // Retornar con cache-buster
     } catch (err) {
@@ -2445,8 +2570,8 @@ ipcMain.handle('cloud-sync-configure', async (event, cfg) => {
         let settings = {};
         try {
             if (fs.existsSync(settingsPath)) settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-        } catch(e) {}
-        
+        } catch (e) { }
+
         if (cfg && typeof cfg === 'object') {
             const allowedKeys = [
                 'supabaseUrl', 'supabaseKey', 'storeId', 'tenantId',
@@ -2461,7 +2586,14 @@ ipcMain.handle('cloud-sync-configure', async (event, cfg) => {
                 if (cfg[key] !== undefined) settings[key] = cfg[key];
             }
         }
-        
+
+        if (!settings.supabaseUrl || String(settings.supabaseUrl).includes('TU_SUPABASE')) {
+            settings.supabaseUrl = VENDOR_SUPABASE_URL;
+        }
+        if (!settings.supabaseKey || String(settings.supabaseKey).includes('TU_SUPABASE')) {
+            settings.supabaseKey = VENDOR_SUPABASE_KEY;
+        }
+
         fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
         if (cloudSync) {
@@ -2507,7 +2639,7 @@ ipcMain.handle('cloud-sync-push-sale', async (event, saleData) => {
         await cloudSync.pushSale(saleData);
         return { success: true };
     } catch (e) {
-        try { fs.appendFileSync(logFile, `[${new Date().toISOString()}] [IPC] push-sale ERROR: ${e.message}\n`); } catch(_){}
+        try { fs.appendFileSync(logFile, `[${new Date().toISOString()}] [IPC] push-sale ERROR: ${e.message}\n`); } catch (_) { }
         return { success: false, error: e.message };
     }
 });
@@ -2535,7 +2667,7 @@ ipcMain.handle('cloud-sync-log', async (event, message) => {
     const logFile = path.join(app.getPath('userData'), 'startup_debug.log');
     try {
         fs.appendFileSync(logFile, `[${new Date().toISOString()}] [FRONTEND] ${message}\n`);
-    } catch(e){}
+    } catch (e) { }
 });
 
 ipcMain.handle('cloud-sync-push-live', async (event, cart, totals, view) => {
@@ -2598,7 +2730,7 @@ ipcMain.handle('cloud-sync-get-warehouse-products', async () => {
             const req = https.request(opts, (res) => {
                 let data = '';
                 res.on('data', c => data += c);
-                res.on('end', () => { try { resolve(JSON.parse(data)); } catch(e) { resolve([]); } });
+                res.on('end', () => { try { resolve(JSON.parse(data)); } catch (e) { resolve([]); } });
             });
             req.on('error', () => resolve([]));
             req.end();
@@ -2613,7 +2745,7 @@ ipcMain.handle('cloud-sync-get-warehouse-products', async () => {
             if (prods && prods.length > 0) allProducts.push(...prods);
         }
         return allProducts;
-    } catch(e) {
+    } catch (e) {
         return [];
     }
 });
@@ -2677,7 +2809,7 @@ ipcMain.handle('sunmi-get-status', async () => {
             fabricante: (encontrado && sunmiP3.device) ? sunmiP3.device.manufacturerName : null,
             serial: (encontrado && sunmiP3.device) ? sunmiP3.device.serialNumber : null
         };
-    } catch(e) {
+    } catch (e) {
         return { conectado: false, producto: null, fabricante: null, serial: null };
     }
 });
@@ -2700,7 +2832,7 @@ ipcMain.handle('sunmi-start-monitoring', async () => {
         });
         const status = await sunmiP3.detectar();
         return { ok: true, conectado: status };
-    } catch(e) {
+    } catch (e) {
         return { ok: false, conectado: false };
     }
 });
@@ -2736,7 +2868,7 @@ function autoConfigVendorCloud(storeId, storeName, customTenantId) {
     let settings = {};
     try {
         if (fs.existsSync(settingsPath)) settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-    } catch(e) {}
+    } catch (e) { }
 
     // Asignar Tenant ID único e impenetrable por negocio
     const tenantId = customTenantId || settings.tenantId || (storeName ? ('tenant_' + storeName.toLowerCase().replace(/[^a-z0-9]/g, '_')) : ('tenant_' + storeId.replace(/^store_/, '')));
@@ -2746,14 +2878,14 @@ function autoConfigVendorCloud(storeId, storeName, customTenantId) {
     if (!settings.supabaseUrl || settings.supabaseUrl.includes('TU_SUPABASE')) {
         settings.supabaseUrl = VENDOR_SUPABASE_URL;
         settings.supabaseKey = VENDOR_SUPABASE_KEY;
-        settings.storeId    = storeId;
+        settings.storeId = storeId;
         if (storeName && !settings.storeName) settings.storeName = storeName;
     }
 
     try {
         fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
         console.log(`[VENDOR] ✅ Cloud configurado automáticamente para store: ${storeId}, tenant: ${settings.tenantId}`);
-    } catch(e) { console.error('[VENDOR] Error guardando settings:', e.message); }
+    } catch (e) { console.error('[VENDOR] Error guardando settings:', e.message); }
 
     // Re-inicializar cloud sync con la nueva configuración
     if (cloudSync) {
@@ -2764,7 +2896,7 @@ function autoConfigVendorCloud(storeId, storeName, customTenantId) {
             tenantId: settings.tenantId,
             storeName: storeName || settings.storeName || 'Mi Tienda'
         });
-        cloudSync.registerStore().catch(() => {});
+        cloudSync.registerStore().catch(() => { });
         syncCatalogToCloud(storeId);
     }
 }
@@ -2782,13 +2914,13 @@ async function initCloudSync() {
 
     if ((!supaUrl || supaUrl.includes('TU_SUPABASE')) &&
         VENDOR_SUPABASE_URL && !VENDOR_SUPABASE_URL.includes('TU_SUPABASE')) {
-        const licStoreId = licenseSystem.getStoreId();
-        if (licStoreId) {
-            supaUrl  = VENDOR_SUPABASE_URL;
-            supaKey  = VENDOR_SUPABASE_KEY;
-            storeId  = licStoreId;
-            console.log(`[VENDOR] 🔗 Usando Supabase del proveedor para store: ${storeId}`);
+        supaUrl = VENDOR_SUPABASE_URL;
+        supaKey = VENDOR_SUPABASE_KEY;
+        if (!storeId) {
+            const licStoreId = licenseSystem.getStoreId();
+            if (licStoreId) storeId = licStoreId;
         }
+        console.log(`[VENDOR] 🔗 Usando Supabase del proveedor para store: ${storeId || 'pendiente'}`);
     }
 
     let tenantId = settings.tenantId;
@@ -2806,11 +2938,11 @@ async function initCloudSync() {
     cloudSync = new CloudSync({
         supabaseUrl: supaUrl,
         supabaseKey: supaKey,
-        storeId:     storeId,
-        tenantId:    tenantId,
-        storeName:   settings.storeName || 'Mi Tienda',
-        brandName:   settings.brandName || 'Caja Fresh',
-        queuePath:   app.getPath('userData'),
+        storeId: storeId,
+        tenantId: tenantId,
+        storeName: settings.storeName || 'Mi Tienda',
+        brandName: settings.brandName || 'Caja Fresh',
+        queuePath: app.getPath('userData'),
         onStatusChange: (status) => {
             if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.webContents.send('cloud-sync-status', status);
@@ -2820,20 +2952,20 @@ async function initCloudSync() {
 
     if (cloudSync.enabled) {
         cloudSync.registerStore();
-        
+
         // Sincronización inicial: PULL (metadata) → PUSH (stock)
         try {
             logStartup('[CLOUD-SYNC] 🔄 Sincronizando catálogo inicial...');
-            
+
             // 1. Siempre intentar traer lo último del Jefe (Precios, Imágenes, Nombres)
             // Esto evita que el POS sobreescriba cambios remotos al iniciar.
             await cloudSync.pullCatalogFromCloud();
-            
+
             // 2. Luego subir nuestro estado actual (principalmente Stock)
             await syncCatalogToCloud(storeId);
 
             logStartup('[CLOUD-SYNC] ✅ Sincronización inicial completada');
-        } catch(e) {
+        } catch (e) {
             logStartup('[CLOUD-SYNC] ⚠️ Error en sincronización inicial: ' + e.message);
             // Si el pull falla, al menos intentamos el push
             syncCatalogToCloud(storeId);
@@ -2857,16 +2989,16 @@ ipcMain.handle('export-to-pdf', async (event) => {
             defaultPath: 'CajaFresh_Expediente.pdf',
             filters: [{ name: 'Archivos PDF', extensions: ['pdf'] }]
         });
-        
+
         if (!filePath) return { success: false, cancelled: true };
-        
+
         const pdfData = await win.webContents.printToPDF({
             printBackground: true,
             landscape: true,
             pageSize: 'A4',
             margins: { marginType: 'default' }
         });
-        
+
         fs.writeFileSync(filePath, pdfData);
         return { success: true, filePath };
     } catch (e) {
@@ -2890,7 +3022,7 @@ ipcMain.handle('save-file', async (event, filename, content) => {
         if (canceled || !filePath) return null;
         fs.writeFileSync(filePath, content, 'utf8');
         return filePath;
-    } catch(e) {
+    } catch (e) {
         console.error('save-file error:', e);
         return null;
     }
@@ -2901,7 +3033,7 @@ ipcMain.handle('show-item-in-folder', async (event, filePath) => {
     try {
         const { shell } = require('electron');
         shell.showItemInFolder(filePath);
-    } catch(e) {
+    } catch (e) {
         console.error('show-item-in-folder error:', e);
     }
 });

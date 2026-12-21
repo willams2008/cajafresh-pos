@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onPaymentDetected: (callback) => ipcRenderer.on('payment-detected', (event, payment) => callback(payment)),
     requestDiscoveryUpdate: () => ipcRenderer.send('request-discovery-update'),
     requestTunnelInfo: () => ipcRenderer.send('request-tunnel-info'),
+    getConnectionDiagnostics: (domain) => ipcRenderer.invoke('get-connection-diagnostics', domain),
     saveData: (data) => ipcRenderer.invoke('save-data', data),
     loadData: (data) => ipcRenderer.invoke('load-data', data),
     restartTunnels: () => ipcRenderer.send('restart-tunnels'),

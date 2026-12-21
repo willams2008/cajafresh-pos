@@ -1,0 +1,5 @@
+/boss /jefe/ 301
+/boss/* /jefe/:splat 301
+/jefe /jefe/ 302
+/conectar /conectar.html 200
+/descargar /descargar.html 200

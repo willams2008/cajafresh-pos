@@ -163,9 +163,16 @@
         return `${localBase}+${sid}@${parts[1]}`;
     }
 
+    function extractCloudflareToken(rawInput) {
+        const str = String(rawInput || '').trim();
+        if (!str) return '';
+        const match = str.match(/(eyJh[A-Za-z0-9+/=_-]{20,})/);
+        return match ? match[1] : '';
+    }
+
     function normalizePublicDomain(raw) {
         let d = String(raw || '').trim();
-        if (!d) return DEFAULT_PUBLIC_DOMAIN;
+        if (!d) return '';
         if (!/^https?:\/\//i.test(d)) {
             d = 'https://' + d;
         }
@@ -410,7 +417,11 @@
 
         const vigilanteBaseEmail = String(rawState.vigilanteBaseEmail || '').trim().toLowerCase();
         const vigilanteAliasEmail = vigilanteBaseEmail ? buildVigilanteAlias(vigilanteBaseEmail, storeId) : '';
-        const publicDomain = normalizePublicDomain(rawState.publicDomain);
+        const cloudflareToken = extractCloudflareToken(rawState.cloudflareToken || '');
+        const rawDomInput = String(rawState.cloudflareDomain || rawState.publicDomain || '').trim();
+        const normalizedDomainUrl = normalizePublicDomain(rawDomInput);
+        const cloudflareHostname = normalizedDomainUrl ? normalizedDomainUrl.replace(/^https?:\/\//i, '').split('/')[0] : '';
+        const publicDomain = normalizedDomainUrl || (root.lastRemoteUrl ? String(root.lastRemoteUrl).replace(/\/+$/, '') : DEFAULT_PUBLIC_DOMAIN);
 
         const checks = [];
 
@@ -484,7 +495,9 @@
                 allowTestPins: !productionMode,
                 vigilanteBaseEmail,
                 vigilanteAliasEmail,
-                publicDomain,
+                publicDomain: rawDomInput ? normalizedDomainUrl : '',
+                cloudflareDomain: cloudflareHostname || sRef.cloudflareDomain || '',
+                cloudflareToken: cloudflareToken || sRef.cloudflareToken || '',
                 setupCompletedAt: new Date().toISOString()
             });
             root.settings = sRef;
@@ -746,7 +759,9 @@
                     bossName,
                     productionMode,
                     disableTestPins: productionMode,
-                    vigilanteAliasEmail
+                    vigilanteAliasEmail,
+                    ...(cloudflareHostname ? { cloudflareDomain: cloudflareHostname } : {}),
+                    ...(cloudflareToken ? { cloudflareToken } : {})
                 });
 
                 if (cfgRes && cfgRes.success === false) {
@@ -788,12 +803,58 @@
             });
         }
 
+        // Resolver mejor URL viva para los QRs (evita entregar un QR con Error 1033 de Cloudflare)
+        const liveQuickTunnel = root.lastRemoteUrl ? String(root.lastRemoteUrl).replace(/\/+$/, '') : '';
+        let effectiveOrigin = (!cloudflareToken && !rawState.publicDomain && liveQuickTunnel)
+            ? liveQuickTunnel
+            : publicDomain;
+        let qrFallbackNotice = '';
+
+        // Si el usuario escribió un dominio Cloudflare sin pegar Token y hay túnel rápido activo en memoria, evitar Error 1033 incluso sin IPC
+        if (rawDomInput && !cloudflareToken && liveQuickTunnel) {
+            effectiveOrigin = liveQuickTunnel;
+            qrFallbackNotice = `Para activar tu dominio fijo (${normalizedDomainUrl}) falta pegar su Token (eyJh...) de Cloudflare Tunnel. Mientras tanto, tus 2 QRs usan el enlace de internet activo (${liveQuickTunnel}).`;
+        }
+
+        if (deps.electronAPI && typeof deps.electronAPI.getConnectionDiagnostics === 'function') {
+            try {
+                const probeTarget = rawDomInput ? normalizedDomainUrl : '';
+                const diag = await deps.electronAPI.getConnectionDiagnostics(probeTarget);
+                if (diag) {
+                    const liveAlt = (diag.tunnelUrl || liveQuickTunnel || diag.localOrigin || '').replace(/\/+$/, '');
+                    if (!probeTarget && liveAlt) {
+                        effectiveOrigin = liveAlt;
+                        qrFallbackNotice = '';
+                    } else if (probeTarget && diag.domainCheck) {
+                        if (diag.domainCheck.reachable && !diag.domainCheck.isCloudflare1033) {
+                            effectiveOrigin = normalizedDomainUrl;
+                            qrFallbackNotice = '';
+                        } else if (liveAlt) {
+                            effectiveOrigin = liveAlt;
+                            qrFallbackNotice = diag.domainCheck.isCloudflare1033
+                                ? `Tu dominio ${probeTarget} devolvió Error 1033 en Cloudflare porque falta su Token (eyJh...) en esta PC. Se generaron tus QRs con el enlace de internet activo (${liveAlt}).`
+                                : `Tu dominio ${probeTarget} no respondió ahora. Se generaron tus QRs con el enlace activo (${liveAlt}).`;
+                        }
+                    }
+                }
+            } catch (_) {}
+        }
+
         const hasHardError = checks.some(c => c.status === 'error');
         const urls = {
-            mobileClientUrl: `${publicDomain}/mobile/?store=${encodeURIComponent(storeId)}`,
-            bossAppUrl: `${publicDomain}/jefe/?tenant=${encodeURIComponent(tenantId)}&store=${encodeURIComponent(storeId)}`,
+            mobileClientUrl: `${effectiveOrigin}/mobile/?store=${encodeURIComponent(storeId)}`,
+            bossAppUrl: `${effectiveOrigin}/jefe/?tenant=${encodeURIComponent(tenantId)}&store=${encodeURIComponent(storeId)}`,
             vigilanteAliasEmail
         };
+
+        // Refrescar inmediatamente la vista de Conexiones (#view-server) con los nuevos links multi-tenant
+        try {
+            if (root.ConnectionsHub && typeof root.ConnectionsHub.refresh === 'function') {
+                await root.ConnectionsHub.refresh(false);
+            } else if (typeof root.renderServerQRs === 'function') {
+                root.renderServerQRs();
+            }
+        } catch (_) {}
 
         return {
             ok: !hasHardError,
@@ -806,7 +867,9 @@
             cashierUser: createdCashierUser,
             deactivatedDefaultAdmin,
             checks,
-            urls
+            urls,
+            effectiveOrigin,
+            qrFallbackNotice
         };
     }
 
@@ -845,7 +908,9 @@
             pmCi: '',
             bossPhone: '',
             vigilanteBaseEmail: '',
-            publicDomain: DEFAULT_PUBLIC_DOMAIN
+            publicDomain: '',
+            cloudflareDomain: '',
+            cloudflareToken: ''
         },
 
         hydrateFromCurrentSettings() {
@@ -881,7 +946,9 @@
             if (s.bossName) this.state.bossName = s.bossName;
             if (s.bossUsername) this.state.bossUsername = s.bossUsername;
             if (s.vigilanteBaseEmail) this.state.vigilanteBaseEmail = s.vigilanteBaseEmail;
-            if (s.publicDomain) this.state.publicDomain = s.publicDomain;
+            if (s.cloudflareDomain) this.state.cloudflareDomain = s.cloudflareDomain;
+            if (s.cloudflareToken) this.state.cloudflareToken = s.cloudflareToken;
+            if (s.publicDomain && s.cloudflareToken) this.state.publicDomain = s.publicDomain;
 
             if (typeof categories !== 'undefined' && Array.isArray(categories) && categories.length > 0) {
                 this.state.categories = Array.from(new Set(categories));
@@ -1030,12 +1097,17 @@
                 const wa = val('fts-boss-wa');
                 const vig = val('fts-vigilante-email');
                 const dom = val('fts-public-domain');
+                const cfTok = val('fts-cf-token');
                 if (bank !== undefined) this.state.pmBank = bank;
                 if (phone !== undefined) this.state.pmPhone = phone;
                 if (ci !== undefined) this.state.pmCi = ci;
                 if (wa !== undefined) this.state.bossPhone = wa;
                 if (vig !== undefined) this.state.vigilanteBaseEmail = vig;
-                if (dom !== undefined) this.state.publicDomain = dom;
+                if (dom !== undefined) {
+                    this.state.publicDomain = dom;
+                    this.state.cloudflareDomain = dom;
+                }
+                if (cfTok !== undefined) this.state.cloudflareToken = cfTok;
             }
         },
 
@@ -1566,21 +1638,34 @@
                     </div>
 
                     <div>
-                        <label class="block text-[10px] font-bold uppercase tracking-wider text-[#57554F] mb-1">Dominio Web para QRs Móviles</label>
-                        <input id="fts-public-domain" type="text" value="${escapeAttr(s.publicDomain)}" placeholder="https://puntopila.emprende.ve"
-                            class="w-full bg-[#F7F6F2] border border-[#D8D5CC] rounded-[6px] py-2.5 px-3 font-mono text-xs font-bold text-[#141413] focus:border-[#1D4ED8] focus:bg-white outline-none">
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="text-[10px] font-bold uppercase tracking-wider text-[#57554F]">Gmail Vigilante Pago Móvil (Opcional)</label>
+                            <span class="font-mono text-[10px] text-[#1D4ED8] font-bold">+${escapeHtml(s.storeId || 'sucursal')}</span>
+                        </div>
+                        <input id="fts-vigilante-email" type="email" value="${escapeAttr(s.vigilanteBaseEmail)}" placeholder="Ej: vigilante.pagos@gmail.com"
+                            class="w-full bg-[#F7F6F2] border border-[#D8D5CC] rounded-[6px] py-2.5 px-3 font-mono text-xs font-semibold text-[#141413] focus:border-[#1D4ED8] focus:bg-white outline-none">
+                        <div id="fts-vigilante-preview" class="text-[10px] text-[#57554F] font-mono mt-1 ${aliasPreview ? '' : 'hidden'}">
+                            Alias: <strong class="text-[#141413]" id="fts-vigilante-alias-val">${escapeHtml(aliasPreview)}</strong>
+                        </div>
                     </div>
                 </div>
 
-                <div class="p-3.5 bg-[#F7F6F2] border border-[#D8D5CC] rounded-[8px] space-y-2">
+                <div class="p-3.5 bg-[#F7F6F2] border border-[#D8D5CC] rounded-[8px] space-y-2.5">
                     <div class="flex items-center justify-between">
-                        <label class="text-[10px] font-bold uppercase tracking-wider text-[#57554F]">Gmail del Vigilante Automático (Opcional · Verificación 4 dígitos)</label>
-                        <span class="font-mono text-[10px] text-[#1D4ED8] font-bold">+${escapeHtml(s.storeId || 'sucursal')}</span>
+                        <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-[#141413]">Cloudflare Tunnel · Dominio Fijo (Opcional)</span>
+                        <span class="text-[10px] text-[#6B6860] font-semibold">Vacío = Túnel Rápido Automático sin Error 1033</span>
                     </div>
-                    <input id="fts-vigilante-email" type="email" value="${escapeAttr(s.vigilanteBaseEmail)}" placeholder="Ej: vigilante.pagos@gmail.com"
-                        class="w-full bg-white border border-[#D8D5CC] rounded-[6px] py-2 px-3 font-mono text-xs font-semibold text-[#141413] focus:border-[#1D4ED8] outline-none">
-                    <div id="fts-vigilante-preview" class="text-[11px] text-[#57554F] font-mono ${aliasPreview ? '' : 'hidden'}">
-                        Alias bancario de esta sede: <strong class="text-[#141413]" id="fts-vigilante-alias-val">${escapeHtml(aliasPreview)}</strong>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[10px] font-bold text-[#57554F] mb-1">Dominio / Subdominio en Cloudflare</label>
+                            <input id="fts-public-domain" type="text" value="${escapeAttr(s.cloudflareDomain || s.publicDomain)}" placeholder="Ej: puntopila.emprende.ve"
+                                class="w-full bg-white border border-[#D8D5CC] rounded-[6px] py-2 px-2.5 font-mono text-xs font-bold text-[#141413] focus:border-[#1D4ED8] outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-[#57554F] mb-1">Token del Túnel (eyJh...)</label>
+                            <input id="fts-cf-token" type="password" value="${escapeAttr(s.cloudflareToken)}" placeholder="Pega token o comando cloudflared"
+                                class="w-full bg-white border border-[#D8D5CC] rounded-[6px] py-2 px-2.5 font-mono text-xs font-bold text-[#141413] focus:border-[#1D4ED8] outline-none">
+                        </div>
                     </div>
                 </div>
             `;
@@ -1683,19 +1768,29 @@
         },
 
         renderStep6(body, footer) {
+            const liveHubUrls = (root.ConnectionsHub && root.ConnectionsHub.activeUrls) ? root.ConnectionsHub.activeUrls : null;
+            const fallbackBase = liveHubUrls
+                ? liveHubUrls.baseOrigin
+                : (normalizePublicDomain(this.state.cloudflareDomain || this.state.publicDomain) || (root.lastRemoteUrl ? String(root.lastRemoteUrl).replace(/\/+$/, '') : 'http://localhost:3000'));
             const res = this.lastVerificationResult || {
                 storeId: this.state.storeId,
                 tenantId: this.state.tenantId,
                 companyName: this.state.companyName,
                 branchName: this.state.branchName,
+                qrFallbackNotice: '',
                 urls: {
-                    mobileClientUrl: `${normalizePublicDomain(this.state.publicDomain)}/mobile/?store=${encodeURIComponent(this.state.storeId)}`,
-                    bossAppUrl: `${normalizePublicDomain(this.state.publicDomain)}/jefe/?tenant=${encodeURIComponent(this.state.tenantId)}&store=${encodeURIComponent(this.state.storeId)}`,
+                    mobileClientUrl: `${fallbackBase}/mobile/?store=${encodeURIComponent(this.state.storeId)}`,
+                    bossAppUrl: `${fallbackBase}/jefe/?tenant=${encodeURIComponent(this.state.tenantId)}&store=${encodeURIComponent(this.state.storeId)}`,
                     vigilanteAliasEmail: buildVigilanteAlias(this.state.vigilanteBaseEmail, this.state.storeId)
                 }
             };
 
             body.innerHTML = `
+                ${res.qrFallbackNotice ? `
+                <div class="p-3 rounded-[6px] bg-[#FFFBEB] border border-[#F59E0B] text-[#78350F] text-[11px] font-semibold leading-relaxed">
+                    <i class="fas fa-triangle-exclamation mr-1 text-[#D97706]"></i> ${escapeHtml(res.qrFallbackNotice)}
+                </div>
+                ` : ''}
                 <div class="p-3.5 bg-[#141413] text-[#F7F6F2] rounded-[8px] flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <div class="font-mono text-[10px] uppercase tracking-wider text-[#A3A098]">CREDENCIAL TITULAR ACTIVA</div>
@@ -1762,11 +1857,30 @@
                 </button>
             `;
 
-            // Renderizar QRs con vendor/qrcode.min.js
+            // Renderizar QRs con vendor/qrcode.min.js (soporta qrcode@1.5.1 toDataURL/toCanvas y constructores legacy)
             const renderQrBox = (containerId, textUrl) => {
                 const box = document.getElementById(containerId);
                 if (!box) return;
                 box.innerHTML = '';
+                if (root.QRCode && typeof root.QRCode.toDataURL === 'function') {
+                    root.QRCode.toDataURL(textUrl, {
+                        width: 132,
+                        margin: 1,
+                        color: { dark: '#141413', light: '#FFFFFF' }
+                    }, (err, dataUrl) => {
+                        if (!err && dataUrl) {
+                            const img = document.createElement('img');
+                            img.src = dataUrl;
+                            img.alt = 'QR';
+                            img.className = 'w-28 h-28 object-contain';
+                            box.innerHTML = '';
+                            box.appendChild(img);
+                        } else {
+                            box.innerHTML = `<span class="font-mono text-[10px] text-[#6B6860] break-all p-2">${escapeHtml(textUrl)}</span>`;
+                        }
+                    });
+                    return;
+                }
                 if (typeof root.QRCode === 'function') {
                     try {
                         new root.QRCode(box, {
@@ -1820,7 +1934,7 @@
 
         printCounterQrSheet(res) {
             if (typeof window === 'undefined' || typeof window.open !== 'function') return;
-            const mobileCanvas = document.querySelector('#fts-qr-mobile canvas');
+            const mobileCanvas = document.querySelector('#fts-qr-mobile canvas') || document.getElementById('qr-mobile');
             const mobileImg = document.querySelector('#fts-qr-mobile img');
             const qrSrc = (mobileCanvas && mobileCanvas.toDataURL)
                 ? mobileCanvas.toDataURL('image/png')
